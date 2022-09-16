@@ -10,7 +10,7 @@ use anyhow::anyhow;
 use futures::stream::{FuturesUnordered, TryStreamExt};
 use hickory_net::xfer::DnsHandle as _;
 use hickory_proto::{
-    op::{DnsRequestOptions, Message, Query},
+    op::{DnsRequestOptions, Message, Query, ResponseCode},
     rr,
 };
 use tokio::time::{sleep, timeout};
@@ -185,8 +185,12 @@ where
         return Err(anyhow!("SOA record for {} not found", update.zone));
     };
     let server = dns.open(runtime, master).await?;
-    // TODO: probably should check responses
-    let _reponses: Vec<_> = server.send(message.into()).try_collect().await?;
+    let responses: Vec<_> = server.send(message.into()).try_collect().await?;
+    for message in responses {
+        if message.response_code != ResponseCode::NoError {
+            return Err(anyhow!("update failed: {}", message.response_code));
+        }
+    }
     Ok(())
 }
 
