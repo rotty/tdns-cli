@@ -8,22 +8,13 @@ use std::{
 use anyhow::anyhow;
 use async_trait::async_trait;
 use futures::{future, stream};
-use hickory_client::{
-    op::UpdateMessage,
-    proto::{
-        error::ProtoError,
-        op::{Message, OpCode, Query},
-        rr,
-        xfer::{DnsRequest, DnsResponse},
-        DnsHandle,
-    },
+use hickory_client::proto::{
+    op::{Message, OpCode, Query, UpdateMessage},
+    rr,
+    xfer::{DnsRequest, DnsResponse},
+    DnsHandle, ProtoError,
 };
-use hickory_resolver::{
-    error::{ResolveError, ResolveErrorKind},
-    lookup,
-    lookup::Lookup,
-    lookup_ip,
-};
+use hickory_resolver::{lookup, lookup::Lookup, lookup_ip, ResolveError, ResolveErrorKind};
 
 use tdns_cli::{Backend, Resolver, Runtime};
 
@@ -51,7 +42,7 @@ impl Zone {
             .iter_mut()
             .find(|r| r.record_type() == update.record_type() && r.name() == update.name())
         {
-            record.set_data(update.data().cloned());
+            record.set_data(update.data().clone());
         }
     }
 }
@@ -88,12 +79,14 @@ impl<'a> TryFrom<ZoneEntries<'a>> for Zone {
     type Error = anyhow::Error;
 
     fn try_from(entries: ZoneEntries) -> Result<Self, Self::Error> {
+        let root = rr::Name::root();
         Ok(Zone(
             entries
                 .iter()
                 .map(|(name, rtype, rdata)| {
+                    let name = rr::Name::from_utf8(name)?;
                     Ok(rr::Record::from_rdata(
-                        name.parse()?,
+                        name.append_name(&root)?,
                         0,
                         parse_rdata(rtype, rdata)?,
                     ))
@@ -217,7 +210,6 @@ impl Server {
 }
 
 impl DnsHandle for Client {
-    type Error = ProtoError;
     type Response = ResultStream<DnsResponse, ProtoError>;
 
     fn send<R: Into<DnsRequest>>(&self, request: R) -> Self::Response {

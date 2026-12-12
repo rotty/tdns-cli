@@ -1,6 +1,6 @@
 use hickory_client::{
-    op::{Message, MessageType, OpCode, Query, UpdateMessage},
-    rr::{DNSClass, Name, Record, RecordSet, RecordType},
+    proto::op::{Message, MessageType, OpCode, Query, UpdateMessage},
+    proto::rr::{DNSClass, Name, Record, RecordSet, RecordType},
 };
 
 // This code is taken from `update_message.rs` in the `hickory` crate, and
@@ -24,7 +24,7 @@ pub fn create(rrset: RecordSet, zone_origin: Name) -> Message {
         .set_recursion_desired(false);
     message.add_zone(zone);
 
-    let mut prerequisite = Record::with(rrset.name().clone(), rrset.record_type(), 0);
+    let mut prerequisite = Record::update0(rrset.name().clone(), 0, rrset.record_type());
     prerequisite.set_dns_class(DNSClass::NONE);
     message.add_pre_requisite(prerequisite);
     message.add_updates(rrset);
@@ -50,7 +50,7 @@ pub fn append(rrset: RecordSet, zone_origin: Name, must_exist: bool) -> Message 
     message.add_zone(zone);
 
     if must_exist {
-        let mut prerequisite = Record::with(rrset.name().clone(), rrset.record_type(), 0);
+        let mut prerequisite = Record::update0(rrset.name().clone(), 0, rrset.record_type());
         prerequisite.set_dns_class(DNSClass::ANY);
         message.add_pre_requisite(prerequisite);
     }
@@ -109,8 +109,7 @@ pub fn delete_rrset(mut record: Record, zone_origin: Name) -> Message {
     record.set_dns_class(DNSClass::ANY);
     // the TTL should be 0
     record.set_ttl(0);
-    // the rdata must be null to delete all rrsets
-    record.set_data(None);
+    assert!(record.data().is_update0());
     message.add_update(record);
 
     message
@@ -137,7 +136,7 @@ pub fn delete_all(name_of_records: Name, zone_origin: Name, dns_class: DNSClass)
     // the TTL should be 0
     // the rdata must be null to delete all rrsets
     // the record type must be any
-    let mut record = Record::with(name_of_records, RecordType::ANY, 0);
+    let mut record = Record::update0(name_of_records, 0, RecordType::ANY);
 
     // the class must be none for an rrset delete
     record.set_dns_class(DNSClass::ANY);

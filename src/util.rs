@@ -5,8 +5,8 @@ use std::{
     str::FromStr,
 };
 
-use hickory_client::{op::ResponseCode, proto::error::ProtoError, rr};
-use hickory_resolver::error::{ResolveError, ResolveErrorKind};
+use hickory_client::proto::{op::ResponseCode, rr, ProtoError, ProtoErrorKind};
+use hickory_resolver::ResolveError;
 
 use crate::Resolver;
 
@@ -41,14 +41,16 @@ impl SocketName {
                 if let Some(ip) = lookup.iter().next() {
                     Ok(SocketAddr::new(ip, port))
                 } else {
-                    Err(ResolveErrorKind::NoRecordsFound {
+                    let kind = ProtoErrorKind::NoRecordsFound {
                         query: Box::new(lookup.query().clone()),
                         soa: None,
+                        ns: None,
                         negative_ttl: None,
                         response_code: ResponseCode::NXDomain,
                         trusted: false,
-                    }
-                    .into())
+                        authorities: None,
+                    };
+                    Err(ProtoError::from(kind).into())
                 }
             }
             SocketName::IpAddr(addr) => Ok(SocketAddr::new(*addr, default_port)),
