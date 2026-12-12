@@ -13,3 +13,6 @@
 # Produced by the `coverage` Makefile target.
 /cobertura.xml
 /cobertura.html
+
+# Tarballs created by `cargo xtask bundle`
+/tdns-*.tar.*
