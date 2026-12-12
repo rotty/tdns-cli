@@ -9,11 +9,11 @@ use std::{
 };
 
 use anyhow::anyhow;
+use clap::Parser;
 use data_encoding::BASE64;
 use futures::{future, StreamExt};
 use hickory_client::{proto::error::ProtoError, rr};
 use hickory_resolver::error::{ResolveError, ResolveErrorKind};
-use structopt::StructOpt;
 use tokio::runtime::Runtime;
 
 use tdns_cli::{
@@ -25,8 +25,8 @@ use tdns_cli::{
 };
 
 /// DNS client utilities
-#[allow(clippy::large_enum_variant)]
-#[derive(StructOpt)]
+#[expect(clippy::large_enum_variant)]
+#[derive(clap::Parser)]
 enum Tdns {
     /// Update a DNS entry
     Update(UpdateOpt),
@@ -34,16 +34,16 @@ enum Tdns {
     Query(QueryOpt),
 }
 
-#[derive(StructOpt)]
+#[derive(clap::Parser)]
 struct CommonOpt {
     /// Specify the recusor to use, including the port number.
     ///
     /// If not specified, the first nameserver specified in `/etc/resolv.conf`
     /// is used.
-    #[structopt(long)]
+    #[arg(long)]
     resolver: Option<SocketAddr>,
     /// Use TCP for all DNS requests.
-    #[structopt(long)]
+    #[arg(long)]
     tcp: bool,
 }
 
@@ -56,14 +56,14 @@ fn parse_rtypes(s: &str) -> Result<RTypes, ProtoError> {
     util::parse_comma_separated(&s)
 }
 
-#[derive(StructOpt)]
+#[derive(clap::Parser)]
 struct QueryOpt {
-    #[structopt(flatten)]
+    #[command(flatten)]
     common: CommonOpt,
     entry: rr::Name,
-    #[structopt(long = "type", short = "t", parse(try_from_str = parse_rtypes))]
+    #[arg(long = "type", short = 't', value_parser = parse_rtypes)]
     record_types: Option<RTypes>,
-    #[structopt(long = "fmt", short = "f")]
+    #[arg(long = "fmt", short = 'f')]
     display_format: Option<query::DisplayFormat>,
 }
 
@@ -99,17 +99,17 @@ impl QueryOpt {
     }
 }
 
-#[derive(StructOpt)]
+#[derive(clap::Parser)]
 struct UpdateOpt {
-    #[structopt(flatten)]
+    #[command(flatten)]
     common: CommonOpt,
     /// Timeout in seconds for how long to wait in total for a successful
     /// update.
-    #[structopt(long)]
+    #[arg(long)]
     timeout: Option<u64>,
-    #[structopt(long)]
+    #[arg(long)]
     server: Option<util::SocketName>,
-    #[structopt(long)]
+    #[arg(long)]
     zone: Option<rr::Name>,
     /// Entry to update and/or monitor.
     entry: rr::Name,
@@ -117,38 +117,38 @@ struct UpdateOpt {
     rs_data: Option<RsData>,
     /// TSIG key in NAME:ALGORITHM:BASE64-DATA notation, or just NAME when used
     /// in combination with --key-file.
-    #[structopt(long)]
+    #[arg(long)]
     key: Option<String>,
-    #[structopt(long)]
+    #[arg(long)]
     key_file: Option<PathBuf>,
     /// Excluded IP address.
-    #[structopt(long)]
+    #[arg(long)]
     exclude: Option<IpAddr>,
     /// The TTL for added records.
-    #[structopt(long)]
+    #[arg(long)]
     ttl: Option<u32>,
     /// Do not perform the update.
-    #[structopt(long)]
+    #[arg(long)]
     no_op: bool,
     /// Delete matching records.
-    #[structopt(long)]
+    #[arg(long)]
     delete: bool,
     /// Append records to the zone.
-    #[structopt(long)]
+    #[arg(long)]
     append: bool,
     /// Create the specified records.
     ///
     /// Ensures that no records for the added types exist.
-    #[structopt(long)]
+    #[arg(long)]
     create: bool,
     /// Do not monitor nameservers for the update.
-    #[structopt(long)]
+    #[arg(long)]
     no_wait: bool,
     /// Show informational messages during execution.
-    #[structopt(long, short)]
+    #[arg(long, short)]
     verbose: bool,
     /// The number of seconds to wait between checking.
-    #[structopt(long)]
+    #[arg(long)]
     interval: Option<u64>,
 }
 
@@ -376,7 +376,7 @@ async fn run(runtime: &Runtime, tdns: Tdns) -> anyhow::Result<()> {
 
 fn main() {
     let runtime = Runtime::new().unwrap();
-    let tdns = Tdns::from_args();
+    let tdns = Tdns::parse();
     let rc = match runtime.block_on(run(&runtime, tdns)) {
         Ok(_) => 0,
         Err(e) => {

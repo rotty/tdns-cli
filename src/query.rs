@@ -31,6 +31,8 @@ impl fmt::Display for ParseDisplayFormatError {
     }
 }
 
+impl std::error::Error for ParseDisplayFormatError {}
+
 #[derive(Debug, Copy, Clone)]
 pub enum DisplayFormat {
     Short,
