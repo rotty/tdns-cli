@@ -4,9 +4,9 @@ use std::{
     str::{self, FromStr},
 };
 
-use chrono::DateTime;
 use data_encoding::{Encoding, BASE32, BASE64, HEXLOWER};
 use futures::stream::{FuturesUnordered, Stream};
+use jiff::Timestamp;
 
 use hickory_client::proto::rr::dnssec::Nsec3HashAlgorithm;
 use hickory_client::rr::{
@@ -263,9 +263,8 @@ struct ShowTimestamp(u32);
 
 impl fmt::Display for ShowTimestamp {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let time =
-            DateTime::from_timestamp(i64::from(self.0), 0).expect("u32 seconds is always valid");
-        write!(f, "{}", time.format("%Y%m%d%H%S"))
+        let time = Timestamp::from_second(self.0.into()).expect("u32 seconds is always valid");
+        write!(f, "{}", time.strftime("%Y%m%d%H%S"))
     }
 }
 
