@@ -265,7 +265,7 @@ fn create_tsig<T: Mac + KeyInit>(
     encoder.emit_u16(rcode.into())?;
     encoder.emit_u16(0)?; // Other data is of length 0
     let hmac = {
-        let mut mac = <T as digest::Mac>::new_from_slice(&key.secret)?;
+        let mut mac = <T as digest::KeyInit>::new_from_slice(&key.secret)?;
         mac.update(&encoded);
         mac.finalize().into_bytes().to_vec()
     };
