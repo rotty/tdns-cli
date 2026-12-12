@@ -12,8 +12,8 @@ use anyhow::anyhow;
 use clap::Parser;
 use data_encoding::BASE64;
 use futures::{future, StreamExt};
-use hickory_client::{proto::error::ProtoError, rr};
-use hickory_resolver::error::{ResolveError, ResolveErrorKind};
+use hickory_client::proto::{rr, ProtoError};
+use hickory_resolver::ResolveError;
 use tokio::runtime::Runtime;
 
 use tdns_cli::{
@@ -337,13 +337,14 @@ async fn run_query<D: Backend + 'static>(dns: D, opt: QueryOpt) -> anyhow::Resul
                     }
                     true
                 }
-                Err(e) => match e.kind() {
-                    ResolveErrorKind::NoRecordsFound { .. } => true,
-                    _ => {
+                Err(e) => {
+                    if e.is_no_records_found() {
+                        true
+                    } else {
                         eprintln!("error response for query: {}", e);
                         false
                     }
-                },
+                }
             };
             future::ready((n_failed + if success { 0 } else { 1 }, total + 1))
         })

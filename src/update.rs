@@ -9,9 +9,9 @@ use std::{
 use anyhow::anyhow;
 use futures::stream::{FuturesUnordered, TryStreamExt};
 use hickory_client::{
-    op::{Message, Query},
+    proto::op::{Message, Query},
+    proto::rr,
     proto::xfer::{DnsHandle, DnsRequestOptions},
-    rr,
 };
 use tokio::time::{sleep, timeout};
 
@@ -43,7 +43,7 @@ impl Update {
             }
             Operation::Delete(rset) => {
                 if rset.is_empty() {
-                    let record = rr::Record::with(rset.name().clone(), rset.record_type(), ttl);
+                    let record = rr::Record::update0(rset.name().clone(), ttl, rset.record_type());
                     update_message::delete_rrset(record, self.zone.clone())
                 } else {
                     update_message::delete_by_rdata(rset.to_rrset(ttl), self.zone.clone())

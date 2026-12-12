@@ -8,12 +8,12 @@ use data_encoding::{Encoding, BASE32, BASE64, HEXLOWER};
 use futures::stream::{FuturesUnordered, Stream};
 use jiff::Timestamp;
 
-use hickory_client::proto::rr::dnssec::Nsec3HashAlgorithm;
-use hickory_client::rr::{
-    self,
-    rdata::{self, caa, DNSSECRData},
+use hickory_client::proto::rr::{self, rdata::caa};
+use hickory_client::proto::{
+    dnssec::{self, rdata::DNSSECRData, Nsec3HashAlgorithm, PublicKey as _},
+    rr::SerialNumber,
 };
-use hickory_resolver::error::ResolveError;
+use hickory_resolver::ResolveError;
 
 use crate::Resolver;
 
@@ -160,24 +160,24 @@ impl<'a> fmt::Display for DisplayRData<'a> {
                     caa::Property::Unknown(name) => name,
                 };
                 write!(f, "{} {} ", if caa.issuer_critical() { 1 } else { 0 }, tag,)?;
-                match caa.value() {
-                    caa::Value::Issuer(name, kvs) => {
-                        f.write_str("\"")?;
-                        if let Some(name) = name {
-                            write!(f, "{}", name)?;
-                            if !kvs.is_empty() {
-                                f.write_str(";")?;
-                            }
-                        } else {
+                if let Ok((name, kvs)) = caa.value_as_issue() {
+                    f.write_str("\"")?;
+                    if let Some(name) = name {
+                        write!(f, "{}", name)?;
+                        if !kvs.is_empty() {
                             f.write_str(";")?;
                         }
-                        for kv in kvs {
-                            write!(f, "{}={}", kv.key(), kv.value())?;
-                        }
-                        f.write_str("\"")?;
+                    } else {
+                        f.write_str(";")?;
                     }
-                    caa::Value::Url(url) => write!(f, "\"{}\"", DisplayStrContents(url.as_str()))?,
-                    caa::Value::Unknown(bytes) => write!(f, "{}", CharacterString(bytes))?,
+                    for kv in kvs {
+                        write!(f, "{}={}", kv.key(), kv.value())?;
+                    }
+                    f.write_str("\"")?;
+                } else if let Ok(url) = caa.value_as_iodef() {
+                    write!(f, "\"{}\"", DisplayStrContents(url.as_str()))?;
+                } else {
+                    write!(f, "{}", CharacterString(caa.raw_value()))?;
                 }
             }
             CNAME(name) => write!(f, "{}", name)?,
@@ -259,11 +259,12 @@ impl<'a> fmt::Display for DisplayEncoded<'a> {
     }
 }
 
-struct ShowTimestamp(u32);
+struct ShowTimestamp(SerialNumber);
 
 impl fmt::Display for ShowTimestamp {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let time = Timestamp::from_second(self.0.into()).expect("u32 seconds is always valid");
+        let time =
+            Timestamp::from_second(self.0.get().into()).expect("u32 seconds is always valid");
         write!(f, "{}", time.strftime("%Y%m%d%H%S"))
     }
 }
@@ -281,7 +282,7 @@ impl<'a> fmt::Display for DisplayDNSSECRData<'a> {
                 let flags = flag_bit(key.zone_key(), 7)
                     | flag_bit(key.revoke(), 8)
                     | flag_bit(key.secure_entry_point(), 15);
-                let algorithm = key.algorithm().as_str();
+                let algorithm = key.public_key().algorithm().as_str();
                 let protocol = 3; // Fixed value, see RFC 4043, section 2.1.2
                 write!(
                     f,
@@ -289,7 +290,7 @@ impl<'a> fmt::Display for DisplayDNSSECRData<'a> {
                     flags,
                     protocol,
                     algorithm,
-                    DisplayEncoded(&BASE64, key.public_key())
+                    DisplayEncoded(&BASE64, key.public_key().public_bytes())
                 )?;
             }
             DS(ds) => {
@@ -305,14 +306,14 @@ impl<'a> fmt::Display for DisplayDNSSECRData<'a> {
             }
             KEY(key) => {
                 // RFC 2535, section 7.1
-                use rdata::key::KeyTrust::*;
+                use dnssec::rdata::key::KeyTrust::*;
                 match key.key_trust() {
                     NotAuth => write!(f, "NOAUTH|")?,
                     NotPrivate => write!(f, "NOCONF|")?,
                     DoNotTrust => write!(f, "NOKEY|")?,
                     AuthOrPrivate => {}
                 }
-                use rdata::key::KeyUsage::*;
+                use dnssec::rdata::key::KeyUsage::*;
                 match key.key_usage() {
                     Host => write!(f, "USER|")?,
                     #[allow(deprecated)]
@@ -333,8 +334,9 @@ impl<'a> fmt::Display for DisplayDNSSECRData<'a> {
             }
             NSEC(nsec) => {
                 write!(f, "{}", nsec.next_domain_name())?;
-                if !nsec.type_bit_maps().is_empty() {
-                    write!(f, " {}", DisplayNSECTypeBitMaps(nsec.type_bit_maps()))?;
+                let types: Vec<_> = nsec.type_bit_maps().collect();
+                if !types.is_empty() {
+                    write!(f, " {}", DisplayNSECTypeBitMaps(&types))?;
                 }
             }
             NSEC3(nsec3) => {
@@ -345,8 +347,9 @@ impl<'a> fmt::Display for DisplayDNSSECRData<'a> {
                     DisplayNSEC3Common::from(nsec3),
                     DisplayEncoded(&BASE32, nsec3.next_hashed_owner_name())
                 )?;
-                if !nsec3.type_bit_maps().is_empty() {
-                    write!(f, " {}", DisplayNSECTypeBitMaps(nsec3.type_bit_maps()))?;
+                let types: Vec<_> = nsec3.type_bit_maps().collect();
+                if !types.is_empty() {
+                    write!(f, " {}", DisplayNSECTypeBitMaps(&types))?;
                 }
             }
             NSEC3PARAM(nsec3param) => write!(f, "{}", DisplayNSEC3Common::from(nsec3param))?,
@@ -398,8 +401,8 @@ struct DisplayNSEC3Common<'a> {
     salt: &'a [u8],
 }
 
-impl<'a> From<&'a rdata::NSEC3> for DisplayNSEC3Common<'a> {
-    fn from(nsec3: &'a rdata::NSEC3) -> Self {
+impl<'a> From<&'a dnssec::rdata::NSEC3> for DisplayNSEC3Common<'a> {
+    fn from(nsec3: &'a dnssec::rdata::NSEC3) -> Self {
         DisplayNSEC3Common {
             hash_algorithm: nsec3.hash_algorithm(),
             opt_out: nsec3.opt_out(),
@@ -409,8 +412,8 @@ impl<'a> From<&'a rdata::NSEC3> for DisplayNSEC3Common<'a> {
     }
 }
 
-impl<'a> From<&'a rdata::NSEC3PARAM> for DisplayNSEC3Common<'a> {
-    fn from(nsec3: &'a rdata::NSEC3PARAM) -> Self {
+impl<'a> From<&'a dnssec::rdata::NSEC3PARAM> for DisplayNSEC3Common<'a> {
+    fn from(nsec3: &'a dnssec::rdata::NSEC3PARAM) -> Self {
         DisplayNSEC3Common {
             hash_algorithm: nsec3.hash_algorithm(),
             opt_out: nsec3.opt_out(),
@@ -456,9 +459,7 @@ pub fn write_record<W: io::Write>(
 ) -> io::Result<()> {
     match format {
         DisplayFormat::Short => {
-            if let Some(rdata) = record.data() {
-                write!(writer, "{}", DisplayRData(rdata))?;
-            }
+            write!(writer, "{}", DisplayRData(record.data()))?;
         }
         DisplayFormat::Zone => {
             write!(
@@ -469,9 +470,7 @@ pub fn write_record<W: io::Write>(
                 record.dns_class(),
                 record.record_type(),
             )?;
-            if let Some(rdata) = record.data() {
-                write!(writer, " {}", DisplayRData(rdata))?;
-            }
+            write!(writer, " {}", DisplayRData(record.data()))?;
         }
     }
     Ok(())

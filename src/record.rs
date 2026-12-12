@@ -7,7 +7,7 @@ use std::{
     string::FromUtf8Error,
 };
 
-use hickory_client::rr::{self, rdata};
+use hickory_client::proto::rr::{self, rdata};
 
 /// This is a representation of the record set as described in RFC 2136.
 ///
@@ -295,17 +295,17 @@ impl TryFrom<&[rr::Record]> for RecordSet {
                 let data = match key.record_type {
                     rr::RecordType::A => RsData::A(
                         rrs.iter()
-                            .filter_map(|rr| Some(rr.data()?.as_a()?.0))
+                            .filter_map(|rr| Some(rr.data().as_a()?.0))
                             .collect(),
                     ),
                     rr::RecordType::AAAA => RsData::AAAA(
                         rrs.iter()
-                            .filter_map(|rr| Some(rr.data()?.as_aaaa()?.0))
+                            .filter_map(|rr| Some(rr.data().as_aaaa()?.0))
                             .collect(),
                     ),
                     rr::RecordType::TXT => RsData::TXT(
                         rrs.iter()
-                            .filter_map(|rr| Some(txt_string(rr.data()?.as_txt()?)))
+                            .filter_map(|rr| Some(txt_string(rr.data().as_txt()?)))
                             .collect::<Result<_, _>>()?,
                     ),
                     rtype => return Err(TryFromRecordsError::UnsupportedType(rtype)),

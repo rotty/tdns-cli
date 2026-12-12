@@ -7,10 +7,10 @@ use std::{
 
 use digest::KeyInit;
 use hickory_client::{
-    op,
-    proto::error::{ProtoError, ProtoResult},
-    rr,
-    serialize::binary::{BinEncodable, BinEncoder},
+    proto::op,
+    proto::rr,
+    proto::serialize::binary::{BinEncodable, BinEncoder},
+    proto::ProtoError,
 };
 use hmac::{Hmac, Mac};
 use once_cell::sync::Lazy;
@@ -205,7 +205,7 @@ impl TryFrom<TSIG> for rr::RData {
 }
 
 impl BinEncodable for TSIG {
-    fn emit(&self, encoder: &mut BinEncoder) -> ProtoResult<()> {
+    fn emit(&self, encoder: &mut BinEncoder) -> Result<(), ProtoError> {
         self.algorithm_name.emit(encoder)?;
         emit_u48(encoder, self.time_signed)?;
         encoder.emit_u16(self.fudge)?;
@@ -224,7 +224,7 @@ impl BinEncodable for TSIG {
     }
 }
 
-fn emit_u48(encoder: &mut BinEncoder, n: u64) -> ProtoResult<()> {
+fn emit_u48(encoder: &mut BinEncoder, n: u64) -> Result<(), ProtoError> {
     encoder.emit_u16((n >> 32) as u16)?;
     encoder.emit_u32(n as u32)?;
     Ok(())

@@ -1,7 +1,7 @@
 use std::{pin::Pin, time::Duration};
 
 use futures::{prelude::*, stream::FuturesUnordered};
-use hickory_client::rr;
+use hickory_client::proto::rr;
 use tdns_cli::{
     record::RecordSet,
     update::{monitor_update, perform_update, Expectation, Monitor, Operation, Update},
@@ -16,12 +16,12 @@ const TIMEOUT: Duration = Duration::from_millis(10);
 
 fn monitor_settings(expected: &str) -> Monitor {
     let rset = RecordSet::new(
-        "foo.example.org".parse().unwrap(),
+        "foo.example.org.".parse().unwrap(),
         expected.parse().unwrap(),
     );
     Monitor {
-        zone: "example.org".parse().unwrap(),
-        entry: "foo.example.org".parse().unwrap(),
+        zone: "example.org.".parse().unwrap(),
+        entry: "foo.example.org.".parse().unwrap(),
         expectation: if rset.is_empty() {
             Expectation::Empty(rset.record_type())
         } else {
@@ -36,7 +36,7 @@ fn monitor_settings(expected: &str) -> Monitor {
 
 fn update_settings(operation: Operation) -> Update {
     Update {
-        zone: "example.org".parse().unwrap(),
+        zone: "example.org.".parse().unwrap(),
         server: None,
         operation,
         tsig_key: None,
@@ -137,7 +137,7 @@ fn test_create_immediate() {
         dns.clone(),
         resolver.clone(),
         update_settings(Operation::Create(RecordSet::new(
-            "foo.example.org".parse().unwrap(),
+            "foo.example.org.".parse().unwrap(),
             "A:192.168.1.2".parse().unwrap(),
         ))),
     );
@@ -157,14 +157,14 @@ fn test_create_delayed() {
         dns,
         resolver,
         update_settings(Operation::create(
-            "foo.example.org".parse().unwrap(),
+            "foo.example.org.".parse().unwrap(),
             "A:192.168.1.2".parse().unwrap(),
         )),
     );
     async fn update_auth(zone: mock::Handle<mock::Zone>) -> anyhow::Result<()> {
         sleep(TIMEOUT / 2).await;
         let updated = rr::Record::from_rdata(
-            "foo.example.org".parse().unwrap(),
+            "foo.example.org.".parse().unwrap(),
             0,
             parse_rdata("A", "192.168.1.2").unwrap(),
         );
@@ -190,7 +190,7 @@ fn test_delete() {
         dns.clone(),
         resolver.clone(),
         update_settings(Operation::delete(
-            "foo.example.org".parse().unwrap(),
+            "foo.example.org.".parse().unwrap(),
             "A:192.168.1.1".parse().unwrap(),
         )),
     );

@@ -15,8 +15,8 @@ maintenance = { status = "actively-developed" }
 
 [dependencies]
 async-trait = "0.1.57"
-hickory-client = { version = "0.24.1", features = ["dnssec-ring"] }
-hickory-resolver = "0.24.1"
+hickory-client = { version = "0.25.2", features = ["dnssec-ring"] }
+hickory-resolver = "0.25.2"
 clap = { version = "4.6.10", features = ["derive"] }
 futures = "0.3.1"
 anyhow = "1.0"

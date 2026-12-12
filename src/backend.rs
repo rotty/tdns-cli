@@ -3,23 +3,25 @@ use std::net::SocketAddr;
 
 use async_trait::async_trait;
 use hickory_client::{
-    client::{AsyncClient, ClientFuture, ClientHandle},
-    rr,
-    tcp::TcpClientStream,
-    udp::UdpClientStream,
+    client::{Client, ClientHandle},
+    proto::{
+        rr, runtime::TokioRuntimeProvider, tcp::TcpClientStream, udp::UdpClientStream,
+        xfer::Protocol,
+    },
 };
 use hickory_resolver::{
-    config::{NameServerConfig, Protocol, ResolverConfig, ResolverOpts},
-    error::{ResolveError, ResolveResult},
+    config::{NameServerConfig, ResolverConfig},
     lookup, lookup_ip,
-    proto::error::ProtoError,
-    TokioAsyncResolver,
+    name_server::TokioConnectionProvider,
+    proto::ProtoError,
+    ResolveError, TokioResolver,
 };
-use tokio::net::{TcpStream, UdpSocket};
 
 pub use tokio::runtime::Runtime;
 
 pub type RuntimeHandle = tokio::runtime::Handle;
+
+type ResolveResult<T> = Result<T, ResolveError>;
 
 #[async_trait]
 pub trait Resolver: Clone {
@@ -34,21 +36,21 @@ pub trait Resolver: Clone {
 }
 
 #[async_trait]
-impl Resolver for TokioAsyncResolver {
+impl Resolver for TokioResolver {
     async fn lookup(&self, name: rr::Name, rtype: rr::RecordType) -> ResolveResult<lookup::Lookup> {
-        TokioAsyncResolver::lookup(self, name, rtype).await
+        TokioResolver::lookup(self, name, rtype).await
     }
 
     async fn lookup_ip(&self, host: rr::Name) -> ResolveResult<lookup_ip::LookupIp> {
-        TokioAsyncResolver::lookup_ip(self, host).await
+        TokioResolver::lookup_ip(self, host).await
     }
 
     async fn lookup_soa(&self, name: rr::Name) -> ResolveResult<lookup::SoaLookup> {
-        TokioAsyncResolver::soa_lookup(self, name).await
+        TokioResolver::soa_lookup(self, name).await
     }
 
     async fn lookup_ns(&self, name: rr::Name) -> ResolveResult<lookup::NsLookup> {
-        TokioAsyncResolver::ns_lookup(self, name).await
+        TokioResolver::ns_lookup(self, name).await
     }
 }
 
@@ -70,17 +72,17 @@ pub struct TcpBackend;
 
 #[async_trait]
 impl Backend for TcpBackend {
-    type Client = AsyncClient;
-    type Resolver = TokioAsyncResolver;
+    type Client = Client;
+    type Resolver = TokioResolver;
 
     async fn open(
         &mut self,
         runtime: &Runtime,
         addr: SocketAddr,
     ) -> Result<Self::Client, ProtoError> {
-        use hickory_resolver::proto::iocompat::AsyncIoTokioAsStd;
-        let (stream, sender) = TcpClientStream::<AsyncIoTokioAsStd<TcpStream>>::new(addr);
-        let (client, bg) = AsyncClient::new(Box::new(stream), sender, None).await?;
+        let provider = TokioRuntimeProvider::new();
+        let (stream, sender) = TcpClientStream::new(addr, None, None, provider);
+        let (client, bg) = Client::new(stream, sender, None).await?;
         runtime.spawn(bg);
         Ok(client)
     }
@@ -90,7 +92,7 @@ impl Backend for TcpBackend {
     }
 
     fn open_system_resolver(&mut self) -> ResolveResult<Self::Resolver> {
-        TokioAsyncResolver::tokio_from_system_conf()
+        Ok(TokioResolver::builder_tokio()?.build())
     }
 }
 
@@ -99,16 +101,17 @@ pub struct UdpBackend;
 
 #[async_trait]
 impl Backend for UdpBackend {
-    type Client = AsyncClient;
-    type Resolver = TokioAsyncResolver;
+    type Client = Client;
+    type Resolver = TokioResolver;
 
     async fn open(
         &mut self,
         runtime: &Runtime,
         addr: SocketAddr,
     ) -> Result<Self::Client, ProtoError> {
-        let stream = UdpClientStream::<UdpSocket>::new(addr);
-        let (client, bg) = ClientFuture::connect(stream).await?;
+        let provider = TokioRuntimeProvider::new();
+        let stream = UdpClientStream::builder(addr, provider).build();
+        let (client, bg) = Client::connect(stream).await?;
         runtime.spawn(bg);
         Ok(client)
     }
@@ -118,11 +121,11 @@ impl Backend for UdpBackend {
     }
 
     fn open_system_resolver(&mut self) -> ResolveResult<Self::Resolver> {
-        TokioAsyncResolver::tokio_from_system_conf()
+        Ok(TokioResolver::builder_tokio()?.build())
     }
 }
 
-fn make_resolver(addr: SocketAddr, protocol: Protocol) -> TokioAsyncResolver {
+fn make_resolver(addr: SocketAddr, protocol: Protocol) -> TokioResolver {
     let mut config = ResolverConfig::new();
     config.add_name_server(NameServerConfig {
         socket_addr: addr,
@@ -130,6 +133,7 @@ fn make_resolver(addr: SocketAddr, protocol: Protocol) -> TokioAsyncResolver {
         tls_dns_name: None,
         trust_negative_responses: true,
         bind_addr: None,
+        http_endpoint: None,
     });
-    TokioAsyncResolver::tokio(config, ResolverOpts::default())
+    TokioResolver::builder_with_config(config, TokioConnectionProvider::default()).build()
 }
