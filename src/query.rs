@@ -366,10 +366,26 @@ impl<'a> fmt::Display for DisplayDNSSECRData<'a> {
                     DisplayEncoded(&BASE64, sig.sig()),
                 )?;
             }
+            RRSIG(rrsig) => {
+                // RFC 4034, section 3.2
+                write!(
+                    f,
+                    "{} {} {} {} {} {} {} {} {}",
+                    rrsig.type_covered(),
+                    rrsig.algorithm().as_str(),
+                    rrsig.num_labels(),
+                    rrsig.original_ttl(),
+                    ShowTimestamp(rrsig.sig_expiration()),
+                    ShowTimestamp(rrsig.sig_inception()),
+                    rrsig.key_tag(),
+                    rrsig.signer_name(),
+                    DisplayEncoded(&BASE64, rrsig.sig()),
+                )?;
+            }
             Unknown { rdata, .. } => {
                 write!(f, "{}", DisplayEncoded(&BASE64, rdata.anything()))?;
             }
-            _ => todo!(),
+            _ => unimplemented!("DNSSEC rdata {:?}", &self.0),
         }
         Ok(())
     }
