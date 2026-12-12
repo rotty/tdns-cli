@@ -253,7 +253,7 @@ where
         .await?
         .iter()
         .next()
-        .ok_or_else(|| anyhow!("could not resolve {}", &server_name))?;
+        .ok_or_else(|| anyhow!("could not resolve {}", server_name))?;
     if options.exclude.contains(&ip) {
         return Ok(());
     }
@@ -274,7 +274,7 @@ where
             let hit = options.expectation.satisfied_by(&answers);
             if options.verbose {
                 if hit {
-                    println!("{}: match found", &server_name);
+                    println!("{}: match found", server_name);
                 } else {
                     let rset = match RecordSet::try_from(&answers[..]) {
                         Ok(rs) => format!("{}", rs.data()),
