@@ -21,7 +21,7 @@ clap = { version = "4.6.10", features = ["derive"] }
 futures = "0.3.1"
 anyhow = "1.0"
 tokio = { version = "1.2.0", features = ["full"] }
-rand = "0.8.3"
+rand = "0.10.5"
 digest = { version = "0.11.3", features = ["mac"] }
 hmac = "0.13.0"
 jiff = "1.0"
