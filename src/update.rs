@@ -32,7 +32,7 @@ pub struct Update {
 }
 
 impl Update {
-    pub fn get_update(&self) -> Result<Message, tsig::Error> {
+    pub fn to_message(&self) -> Result<Message, tsig::Error> {
         let ttl = self.ttl;
         let mut message = match &self.operation {
             Operation::Create(rset) => {
@@ -72,7 +72,7 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    fn get_query(&self) -> Query {
+    fn query(&self) -> Query {
         Query::query(self.entry.clone(), self.expectation.record_type())
     }
 }
@@ -159,17 +159,17 @@ pub async fn perform_update<D>(
     runtime: &Runtime,
     mut dns: D,
     resolver: D::Resolver,
-    options: Update,
+    update: Update,
 ) -> anyhow::Result<()>
 where
     D: Backend,
     D::Resolver: 'static,
 {
-    let message = options.get_update()?;
-    let master = if let Some(sockname) = options.server {
+    let message = update.to_message()?;
+    let master = if let Some(sockname) = update.server {
         sockname.resolve(resolver, 53).await?
     } else if let Some(soa) = resolver
-        .lookup_soa(options.zone.clone())
+        .lookup_soa(update.zone.clone())
         .await?
         .answers()
         .iter()
@@ -182,7 +182,7 @@ where
             .resolve(resolver, 53)
             .await?
     } else {
-        return Err(anyhow!("SOA record for {} not found", options.zone));
+        return Err(anyhow!("SOA record for {} not found", update.zone));
     };
     let server = dns.open(runtime, master).await?;
     // TODO: probably should check responses
@@ -273,7 +273,7 @@ where
     let server = dns.open(runtime, SocketAddr::new(ip, 53)).await?;
     let server_name = server_name.clone();
     let options = Rc::clone(&options);
-    let query = options.get_query();
+    let query = options.query();
     loop {
         if let Ok(responses) = server
             .lookup(query.clone(), DnsRequestOptions::default())
