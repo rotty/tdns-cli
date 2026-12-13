@@ -6,14 +6,13 @@ use std::{
 
 use data_encoding::{Encoding, BASE32, BASE64, HEXLOWER};
 use futures::stream::{FuturesUnordered, Stream};
+use hickory_resolver::net::NetError;
 use jiff::Timestamp;
 
-use hickory_client::proto::rr::{self, rdata::caa};
-use hickory_client::proto::{
+use hickory_proto::{
     dnssec::{self, rdata::DNSSECRData, Nsec3HashAlgorithm, PublicKey as _},
-    rr::SerialNumber,
+    rr,
 };
-use hickory_resolver::ResolveError;
 
 use crate::Resolver;
 
@@ -61,7 +60,7 @@ pub struct Query {
 pub fn perform_query(
     resolver: impl Resolver + 'static,
     options: Query,
-) -> impl Stream<Item = Result<Vec<rr::Record>, ResolveError>> {
+) -> impl Stream<Item = Result<Vec<rr::Record>, NetError>> {
     let entry = options.entry;
     options
         .record_types
@@ -71,7 +70,7 @@ pub fn perform_query(
             let entry = entry.clone();
             async move {
                 let lookup = resolver.lookup(entry.clone(), rtype).await?;
-                Ok(lookup.record_iter().cloned().collect::<Vec<_>>())
+                Ok(lookup.answers().to_vec())
             }
         })
         .collect::<FuturesUnordered<_>>()
@@ -153,13 +152,12 @@ impl<'a> fmt::Display for DisplayRData<'a> {
             AAAA(addr) => write!(f, "{}", addr)?,
             ANAME(name) => write!(f, "{}", name)?,
             CAA(caa) => {
-                let tag = match caa.tag() {
-                    caa::Property::Issue => "issue",
-                    caa::Property::IssueWild => "issuewild",
-                    caa::Property::Iodef => "iodef",
-                    caa::Property::Unknown(name) => name,
-                };
-                write!(f, "{} {} ", if caa.issuer_critical() { 1 } else { 0 }, tag,)?;
+                write!(
+                    f,
+                    "{} {} ",
+                    if caa.issuer_critical { 1 } else { 0 },
+                    caa.tag
+                )?;
                 if let Ok((name, kvs)) = caa.value_as_issue() {
                     f.write_str("\"")?;
                     if let Some(name) = name {
@@ -177,65 +175,62 @@ impl<'a> fmt::Display for DisplayRData<'a> {
                 } else if let Ok(url) = caa.value_as_iodef() {
                     write!(f, "\"{}\"", DisplayStrContents(url.as_str()))?;
                 } else {
-                    write!(f, "{}", CharacterString(caa.raw_value()))?;
+                    write!(f, "{}", CharacterString(&caa.value))?;
                 }
             }
             CNAME(name) => write!(f, "{}", name)?,
             DNSSEC(sec) => write!(f, "{}", DisplayDNSSECRData(sec))?,
-            MX(mx) => write!(f, "{} {}", mx.preference(), mx.exchange())?,
+            MX(mx) => write!(f, "{} {}", mx.preference, mx.exchange)?,
             NAPTR(naptr) => write!(
                 f,
                 "{} {} {} {} {} {}",
-                naptr.order(),
-                naptr.preference(),
-                CharacterString(naptr.flags()),
-                CharacterString(naptr.services()),
-                CharacterString(naptr.regexp()),
-                naptr.replacement()
+                naptr.order,
+                naptr.preference,
+                CharacterString(&naptr.flags),
+                CharacterString(&naptr.services),
+                CharacterString(&naptr.regexp),
+                naptr.replacement,
             )?,
             NS(name) => write!(f, "{}", name)?,
-            OPENPGPKEY(key) => write!(f, "{}", DisplayEncoded(&BASE64, key.public_key()))?,
+            OPENPGPKEY(key) => write!(f, "{}", DisplayEncoded(&BASE64, &key.public_key))?,
             PTR(name) => write!(f, "{}", name)?,
             SOA(soa) => {
                 write!(
                     f,
                     "{} {} {} {} {} {} {}",
-                    soa.mname(),
-                    soa.rname(),
-                    soa.serial(),
-                    soa.refresh(),
-                    soa.retry(),
-                    soa.expire(),
-                    soa.minimum()
+                    soa.mname,
+                    soa.rname,
+                    soa.serial,
+                    soa.refresh,
+                    soa.retry,
+                    soa.expire,
+                    soa.minimum,
                 )?;
             }
             SRV(srv) => write!(
                 f,
                 "{} {} {} {}",
-                srv.priority(),
-                srv.weight(),
-                srv.port(),
-                srv.target()
+                srv.priority, srv.weight, srv.port, srv.target,
             )?,
             SSHFP(sshfp) => write!(
                 f,
                 "{} {} {}",
-                u8::from(sshfp.algorithm()),
-                u8::from(sshfp.fingerprint_type()),
-                DisplayEncoded(&HEXLOWER, sshfp.fingerprint())
+                u8::from(sshfp.algorithm),
+                u8::from(sshfp.fingerprint_type),
+                DisplayEncoded(&HEXLOWER, &sshfp.fingerprint),
             )?,
             TLSA(tlsa) => write!(
                 f,
                 "{} {} {} {}",
-                u8::from(tlsa.cert_usage()),
-                u8::from(tlsa.selector()),
-                u8::from(tlsa.matching()),
-                DisplayEncoded(&HEXLOWER, tlsa.cert_data())
+                u8::from(tlsa.cert_usage),
+                u8::from(tlsa.selector),
+                u8::from(tlsa.matching),
+                DisplayEncoded(&HEXLOWER, &tlsa.cert_data),
             )?,
             TXT(txt) => {
-                for (i, data) in txt.txt_data().iter().enumerate() {
+                for (i, data) in txt.txt_data.iter().enumerate() {
                     let chars = CharacterString(data);
-                    if i + 1 < txt.txt_data().len() {
+                    if i + 1 < txt.txt_data.len() {
                         write!(f, "{} ", chars)?;
                     } else {
                         write!(f, "{}", chars)?;
@@ -259,7 +254,7 @@ impl<'a> fmt::Display for DisplayEncoded<'a> {
     }
 }
 
-struct ShowTimestamp(SerialNumber);
+struct ShowTimestamp(rr::SerialNumber);
 
 impl fmt::Display for ShowTimestamp {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -355,38 +350,14 @@ impl<'a> fmt::Display for DisplayDNSSECRData<'a> {
             NSEC3PARAM(nsec3param) => write!(f, "{}", DisplayNSEC3Common::from(nsec3param))?,
             SIG(sig) => {
                 // RFC 2535, section 7.2
-                write!(
-                    f,
-                    "{} {} {} {} {} {} {} {} {}",
-                    sig.type_covered(),
-                    sig.algorithm().as_str(),
-                    sig.num_labels(),
-                    sig.original_ttl(),
-                    ShowTimestamp(sig.sig_expiration()),
-                    ShowTimestamp(sig.sig_inception()),
-                    sig.key_tag(),
-                    sig.signer_name(),
-                    DisplayEncoded(&BASE64, sig.sig()),
-                )?;
+                write_sig(f, sig)?;
             }
             RRSIG(rrsig) => {
                 // RFC 4034, section 3.2
-                write!(
-                    f,
-                    "{} {} {} {} {} {} {} {} {}",
-                    rrsig.type_covered(),
-                    rrsig.algorithm().as_str(),
-                    rrsig.num_labels(),
-                    rrsig.original_ttl(),
-                    ShowTimestamp(rrsig.sig_expiration()),
-                    ShowTimestamp(rrsig.sig_inception()),
-                    rrsig.key_tag(),
-                    rrsig.signer_name(),
-                    DisplayEncoded(&BASE64, rrsig.sig()),
-                )?;
+                write_sig(f, rrsig)?;
             }
-            Unknown { rdata, .. } => {
-                write!(f, "{}", DisplayEncoded(&BASE64, rdata.anything()))?;
+            Unknown { code, rdata } => {
+                write!(f, "{code} {}", DisplayEncoded(&BASE64, &rdata.anything))?;
             }
             _ => unimplemented!("DNSSEC rdata {:?}", &self.0),
         }
@@ -459,19 +430,37 @@ pub fn write_record<W: io::Write>(
 ) -> io::Result<()> {
     match format {
         DisplayFormat::Short => {
-            write!(writer, "{}", DisplayRData(record.data()))?;
+            write!(writer, "{}", DisplayRData(&record.data))?;
         }
         DisplayFormat::Zone => {
             write!(
                 writer,
                 "{} {} {} {}",
-                record.name(),
-                record.ttl(),
-                record.dns_class(),
+                record.name,
+                record.ttl,
+                record.dns_class,
                 record.record_type(),
             )?;
-            write!(writer, " {}", DisplayRData(record.data()))?;
+            write!(writer, " {}", DisplayRData(&record.data))?;
         }
     }
     Ok(())
+}
+
+fn write_sig(f: &mut fmt::Formatter, sig: &dnssec::rdata::sig::SIG) -> fmt::Result {
+    // RFC 2535, section 7.2 and RFC 4034, section 3.2
+    let input = sig.input();
+    write!(
+        f,
+        "{} {} {} {} {} {} {} {} {}",
+        input.type_covered,
+        input.algorithm.as_str(),
+        input.num_labels,
+        input.original_ttl,
+        ShowTimestamp(input.sig_expiration),
+        ShowTimestamp(input.sig_inception),
+        input.key_tag,
+        input.signer_name,
+        DisplayEncoded(&BASE64, sig.sig()),
+    )
 }

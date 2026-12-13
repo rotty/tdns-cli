@@ -1,6 +1,6 @@
-use hickory_client::{
-    proto::op::{Message, MessageType, OpCode, Query, UpdateMessage},
-    proto::rr::{DNSClass, Name, Record, RecordSet, RecordType},
+use hickory_proto::{
+    op::{Message, MessageType, OpCode, Query, UpdateMessage},
+    rr::{DNSClass, Name, Record, RecordData as _, RecordSet, RecordType},
 };
 
 // This code is taken from `update_message.rs` in the `hickory` crate, and
@@ -16,16 +16,12 @@ pub fn create(rrset: RecordSet, zone_origin: Name) -> Message {
         .set_query_type(RecordType::SOA);
 
     // build the message
-    let mut message: Message = Message::new();
-    message
-        .set_id(rand::random())
-        .set_message_type(MessageType::Query)
-        .set_op_code(OpCode::Update)
-        .set_recursion_desired(false);
+    let mut message: Message = Message::new(rand::random(), MessageType::Query, OpCode::Update);
+    message.metadata.recursion_desired = false;
     message.add_zone(zone);
 
     let mut prerequisite = Record::update0(rrset.name().clone(), 0, rrset.record_type());
-    prerequisite.set_dns_class(DNSClass::NONE);
+    prerequisite.dns_class = DNSClass::NONE;
     message.add_pre_requisite(prerequisite);
     message.add_updates(rrset);
     message
@@ -41,17 +37,13 @@ pub fn append(rrset: RecordSet, zone_origin: Name, must_exist: bool) -> Message 
         .set_query_type(RecordType::SOA);
 
     // build the message
-    let mut message: Message = Message::new();
-    message
-        .set_id(rand::random())
-        .set_message_type(MessageType::Query)
-        .set_op_code(OpCode::Update)
-        .set_recursion_desired(false);
+    let mut message: Message = Message::new(rand::random(), MessageType::Query, OpCode::Update);
+    message.metadata.recursion_desired = false;
     message.add_zone(zone);
 
     if must_exist {
         let mut prerequisite = Record::update0(rrset.name().clone(), 0, rrset.record_type());
-        prerequisite.set_dns_class(DNSClass::ANY);
+        prerequisite.dns_class = DNSClass::ANY;
         message.add_pre_requisite(prerequisite);
     }
 
@@ -70,12 +62,8 @@ pub fn delete_by_rdata(mut rrset: RecordSet, zone_origin: Name) -> Message {
         .set_query_type(RecordType::SOA);
 
     // build the message
-    let mut message: Message = Message::new();
-    message
-        .set_id(rand::random())
-        .set_message_type(MessageType::Query)
-        .set_op_code(OpCode::Update)
-        .set_recursion_desired(false);
+    let mut message: Message = Message::new(rand::random(), MessageType::Query, OpCode::Update);
+    message.metadata.recursion_desired = false;
     message.add_zone(zone);
 
     // the class must be none for delete
@@ -88,28 +76,24 @@ pub fn delete_by_rdata(mut rrset: RecordSet, zone_origin: Name) -> Message {
 }
 
 pub fn delete_rrset(mut record: Record, zone_origin: Name) -> Message {
-    assert!(zone_origin.zone_of(record.name()));
+    assert!(zone_origin.zone_of(&record.name));
 
     // for updates, the query section is used for the zone
     let mut zone: Query = Query::new();
     zone.set_name(zone_origin)
-        .set_query_class(record.dns_class())
+        .set_query_class(record.dns_class)
         .set_query_type(RecordType::SOA);
 
     // build the message
-    let mut message: Message = Message::new();
-    message
-        .set_id(rand::random())
-        .set_message_type(MessageType::Query)
-        .set_op_code(OpCode::Update)
-        .set_recursion_desired(false);
+    let mut message: Message = Message::new(rand::random(), MessageType::Query, OpCode::Update);
+    message.metadata.recursion_desired = false;
     message.add_zone(zone);
 
     // the class must be none for an rrset delete
-    record.set_dns_class(DNSClass::ANY);
+    record.dns_class = DNSClass::ANY;
     // the TTL should be 0
-    record.set_ttl(0);
-    assert!(record.data().is_update0());
+    record.ttl = 0;
+    assert!(record.data.is_update());
     message.add_update(record);
 
     message
@@ -125,12 +109,8 @@ pub fn delete_all(name_of_records: Name, zone_origin: Name, dns_class: DNSClass)
         .set_query_type(RecordType::SOA);
 
     // build the message
-    let mut message: Message = Message::new();
-    message
-        .set_id(rand::random())
-        .set_message_type(MessageType::Query)
-        .set_op_code(OpCode::Update)
-        .set_recursion_desired(false);
+    let mut message: Message = Message::new(rand::random(), MessageType::Query, OpCode::Update);
+    message.metadata.recursion_desired = false;
     message.add_zone(zone);
 
     // the TTL should be 0
@@ -139,7 +119,7 @@ pub fn delete_all(name_of_records: Name, zone_origin: Name, dns_class: DNSClass)
     let mut record = Record::update0(name_of_records, 0, RecordType::ANY);
 
     // the class must be none for an rrset delete
-    record.set_dns_class(DNSClass::ANY);
+    record.dns_class = DNSClass::ANY;
 
     message.add_update(record);
 

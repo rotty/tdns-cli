@@ -12,8 +12,8 @@ use anyhow::anyhow;
 use clap::Parser;
 use data_encoding::BASE64;
 use futures::{future, StreamExt};
-use hickory_client::proto::{rr, ProtoError};
-use hickory_resolver::ResolveError;
+use hickory_net::NetError;
+use hickory_proto::{rr, serialize::binary::DecodeError};
 use tokio::runtime::Runtime;
 
 use tdns_cli::{
@@ -51,7 +51,7 @@ struct CommonOpt {
 // taking multiple arguments.
 type RTypes = Vec<rr::RecordType>;
 
-fn parse_rtypes(s: &str) -> Result<RTypes, ProtoError> {
+fn parse_rtypes(s: &str) -> Result<RTypes, DecodeError> {
     let s = s.to_uppercase();
     util::parse_comma_separated(&s)
 }
@@ -300,9 +300,9 @@ fn read_key(path: &Path, key_name: Option<&rr::Name>) -> anyhow::Result<tsig::Ke
 fn open_resolver<D: Backend + 'static>(
     mut dns: D,
     addr: Option<SocketAddr>,
-) -> Result<D::Resolver, ResolveError> {
+) -> Result<D::Resolver, NetError> {
     if let Some(addr) = addr {
-        Ok(dns.open_resolver(addr))
+        dns.open_resolver(addr)
     } else {
         Ok(dns.open_system_resolver()?)
     }

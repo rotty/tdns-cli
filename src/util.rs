@@ -5,8 +5,8 @@ use std::{
     str::FromStr,
 };
 
-use hickory_client::proto::{op::ResponseCode, rr, ProtoError, ProtoErrorKind};
-use hickory_resolver::ResolveError;
+use hickory_proto::{op::ResponseCode, rr, ProtoError};
+use hickory_resolver::net::{NetError, NoRecords};
 
 use crate::Resolver;
 
@@ -32,7 +32,7 @@ impl SocketName {
         &self,
         resolver: impl Resolver,
         default_port: u16,
-    ) -> Result<SocketAddr, ResolveError> {
+    ) -> Result<SocketAddr, NetError> {
         match self {
             SocketName::HostName(name, port) => {
                 let port = port.unwrap_or(default_port);
@@ -41,16 +41,7 @@ impl SocketName {
                 if let Some(ip) = lookup.iter().next() {
                     Ok(SocketAddr::new(ip, port))
                 } else {
-                    let kind = ProtoErrorKind::NoRecordsFound {
-                        query: Box::new(lookup.query().clone()),
-                        soa: None,
-                        ns: None,
-                        negative_ttl: None,
-                        response_code: ResponseCode::NXDomain,
-                        trusted: false,
-                        authorities: None,
-                    };
-                    Err(ProtoError::from(kind).into())
+                    Err(NoRecords::new(lookup.query().clone(), ResponseCode::NXDomain).into())
                 }
             }
             SocketName::IpAddr(addr) => Ok(SocketAddr::new(*addr, default_port)),

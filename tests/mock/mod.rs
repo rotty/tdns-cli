@@ -8,13 +8,12 @@ use std::{
 use anyhow::anyhow;
 use async_trait::async_trait;
 use futures::{future, stream};
-use hickory_client::proto::{
-    op::{Message, OpCode, Query, UpdateMessage},
+use hickory_net::{runtime::TokioRuntimeProvider, xfer::DnsHandle, NetError};
+use hickory_proto::{
+    op::{DnsRequest, DnsResponse, Message, OpCode, Query, UpdateMessage},
     rr,
-    xfer::{DnsRequest, DnsResponse},
-    DnsHandle, ProtoError,
 };
-use hickory_resolver::{lookup, lookup::Lookup, lookup_ip, ResolveError, ResolveErrorKind};
+use hickory_resolver::{lookup, lookup::Lookup, lookup_ip};
 
 use tdns_cli::{Backend, Resolver, Runtime};
 
@@ -28,21 +27,18 @@ pub struct Zone(Vec<rr::Record>);
 impl Zone {
     fn matches(&self, query: &Query) -> impl Iterator<Item = rr::Record> + '_ {
         let query = query.clone();
-        self.0
-            .iter()
-            .filter(move |r| r.name() == query.name())
-            .cloned()
+        self.0.iter().filter(move |r| r.name == query.name).cloned()
     }
     pub fn update(&mut self, update: &rr::Record) {
-        if update.dns_class() == rr::DNSClass::NONE {
+        if update.dns_class == rr::DNSClass::NONE {
             self.0
-                .retain(|r| r.record_type() != update.record_type() && r.name() != update.name());
+                .retain(|r| r.record_type() != update.record_type() && r.name != update.name);
         } else if let Some(record) = self
             .0
             .iter_mut()
-            .find(|r| r.record_type() == update.record_type() && r.name() == update.name())
+            .find(|r| r.record_type() == update.record_type() && r.name == update.name)
         {
-            record.set_data(update.data().clone());
+            record.data = update.data.clone();
         }
     }
 }
@@ -123,12 +119,12 @@ impl MockBackend {
         self.servers.insert(addr, server);
     }
 
-    fn open_client(&self, addr: SocketAddr) -> Client {
+    fn open_client(&self, addr: SocketAddr) -> Result<Client, NetError> {
         let server = self
             .servers
             .get(&addr)
-            .unwrap_or_else(|| panic!("no server for address {}", addr));
-        Client(server.clone())
+            .ok_or_else(|| NetError::Msg(format!("no server for address {}", addr)))?;
+        Ok(Client(server.clone()))
     }
 }
 
@@ -140,17 +136,17 @@ impl Backend for MockBackend {
         &mut self,
         _runtime: &Runtime,
         addr: SocketAddr,
-    ) -> Result<Self::Client, ProtoError> {
-        Ok(self.open_client(addr))
-    }
-    fn open_resolver(&mut self, addr: SocketAddr) -> Self::Resolver {
+    ) -> Result<Self::Client, NetError> {
         self.open_client(addr)
     }
-    fn open_system_resolver(&mut self) -> Result<Self::Resolver, ResolveError> {
+    fn open_resolver(&mut self, addr: SocketAddr) -> Result<Self::Resolver, NetError> {
+        self.open_client(addr)
+    }
+    fn open_system_resolver(&mut self) -> Result<Self::Resolver, NetError> {
         if let Some(addr) = self.resolv_conf {
-            Ok(self.open_client(addr))
+            self.open_client(addr)
         } else {
-            Err(ResolveErrorKind::Message("no system resolver address configured").into())
+            Err(NetError::Message("no system resolver address configured"))
         }
     }
 }
@@ -159,19 +155,16 @@ impl Backend for MockBackend {
 pub struct Client(Arc<Mutex<Server>>);
 
 impl Client {
-    fn query(&self, query: Query) -> Result<DnsResponse, ProtoError> {
+    fn query(&self, query: Query) -> Result<DnsResponse, NetError> {
         let mut server = self.0.lock().unwrap();
-        let mut message = Message::new();
+        let mut message = Message::query();
         message.add_query(query);
         server.request(message.into())
     }
-    fn lookup_base(&self, name: rr::Name, rtype: rr::RecordType) -> Result<Lookup, ResolveError> {
+    fn lookup_base(&self, name: rr::Name, rtype: rr::RecordType) -> Result<Lookup, NetError> {
         let query = Query::query(name, rtype);
         self.query(query.clone())
-            .map(|response| {
-                Lookup::new_with_max_ttl(query, response.answers().iter().cloned().collect())
-            })
-            .map_err(Into::into)
+            .map(|response| Lookup::new_with_max_ttl(query, response.answers.iter().cloned()))
     }
 }
 
@@ -184,25 +177,28 @@ impl Server {
     pub fn zone(&self) -> Handle<Zone> {
         Arc::clone(&self.zone)
     }
-    fn request(&mut self, request: DnsRequest) -> Result<DnsResponse, ProtoError> {
+    fn request(&mut self, request: DnsRequest) -> Result<DnsResponse, NetError> {
         self.query_log.push(request.clone());
-        match request.op_code() {
+        match request.op_code {
             OpCode::Query => {
-                let mut message = Message::new();
+                let mut message = Message::response(request.id, request.op_code);
                 let zone = self.zone.lock().unwrap();
-                for query in request.queries() {
+                for query in &request.queries {
                     for record in zone.matches(query) {
                         message.add_answer(record);
                     }
                 }
-                DnsResponse::from_message(message)
+                Ok(DnsResponse::from_message(message)?)
             }
             OpCode::Update => {
                 let mut zone = self.zone.lock().unwrap();
                 for update in request.updates() {
                     zone.update(update);
                 }
-                DnsResponse::from_message(Message::new())
+                Ok(DnsResponse::from_message(Message::response(
+                    request.id,
+                    request.op_code,
+                ))?)
             }
             _ => unimplemented!(),
         }
@@ -210,11 +206,12 @@ impl Server {
 }
 
 impl DnsHandle for Client {
-    type Response = ResultStream<DnsResponse, ProtoError>;
+    type Response = ResultStream<DnsResponse, NetError>;
+    type Runtime = TokioRuntimeProvider;
 
-    fn send<R: Into<DnsRequest>>(&self, request: R) -> Self::Response {
+    fn send(&self, request: DnsRequest) -> Self::Response {
         let mut server = self.0.lock().unwrap();
-        stream::once(future::ready(server.request(request.into())))
+        stream::once(future::ready(server.request(request)))
     }
 }
 
@@ -224,17 +221,17 @@ impl Resolver for Client {
         &self,
         name: rr::Name,
         rtype: rr::RecordType,
-    ) -> Result<lookup::Lookup, ResolveError> {
+    ) -> Result<lookup::Lookup, NetError> {
         self.lookup_base(name, rtype)
     }
-    async fn lookup_ip(&self, host: rr::Name) -> Result<lookup_ip::LookupIp, ResolveError> {
+    async fn lookup_ip(&self, host: rr::Name) -> Result<lookup_ip::LookupIp, NetError> {
         // TODO: IPv6
         self.lookup_base(host, rr::RecordType::A).map(Into::into)
     }
-    async fn lookup_soa(&self, name: rr::Name) -> Result<lookup::SoaLookup, ResolveError> {
-        self.lookup_base(name, rr::RecordType::SOA).map(Into::into)
+    async fn lookup_soa(&self, name: rr::Name) -> Result<lookup::Lookup, NetError> {
+        self.lookup_base(name, rr::RecordType::SOA)
     }
-    async fn lookup_ns(&self, name: rr::Name) -> Result<lookup::NsLookup, ResolveError> {
-        self.lookup_base(name, rr::RecordType::NS).map(Into::into)
+    async fn lookup_ns(&self, name: rr::Name) -> Result<lookup::Lookup, NetError> {
+        self.lookup_base(name, rr::RecordType::NS)
     }
 }
