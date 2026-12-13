@@ -6,11 +6,10 @@ use std::{
 };
 
 use digest::KeyInit;
-use hickory_client::{
-    proto::op,
-    proto::rr,
-    proto::serialize::binary::{BinEncodable, BinEncoder},
-    proto::ProtoError,
+use hickory_proto::{
+    op, rr,
+    serialize::binary::{BinEncodable, BinEncoder},
+    ProtoError,
 };
 use hmac::{Hmac, Mac};
 use once_cell::sync::Lazy;
@@ -150,7 +149,7 @@ fn create_signature(msg: &op::Message, time_signed: u64, key: &Key) -> Result<rr
         HmacSha512 => create_tsig::<Hmac<sha2::Sha512>>(msg, time_signed, key)?,
     };
     let mut record = rr::Record::from_rdata(key.name.clone(), 0, tsig.try_into()?);
-    record.set_dns_class(rr::DNSClass::ANY);
+    record.dns_class = rr::DNSClass::ANY;
     Ok(record)
 }
 
@@ -195,7 +194,7 @@ impl TryFrom<TSIG> for rr::RData {
     fn try_from(tsig: TSIG) -> Result<Self, Self::Error> {
         let mut encoded = Vec::new();
         let mut encoder = BinEncoder::new(&mut encoded);
-        encoder.set_canonical_names(true);
+        encoder.set_canonical_form(true);
         tsig.emit(&mut encoder)?;
         Ok(rr::RData::Unknown {
             code: rr::RecordType::Unknown(250),
@@ -254,7 +253,7 @@ fn create_tsig<T: Mac + KeyInit>(
     // TSIG RDATA   Error            in network byte order
     // TSIG RDATA   Other Len        in network byte order
     // TSIG RDATA   Other Data       exactly as transmitted
-    encoder.set_canonical_names(true);
+    encoder.set_canonical_form(true);
     key.name.emit(&mut encoder)?;
     rr::DNSClass::ANY.emit(&mut encoder)?;
     encoder.emit_u32(0)?; // TTL
@@ -274,7 +273,7 @@ fn create_tsig<T: Mac + KeyInit>(
         time_signed,
         fudge,
         hmac,
-        msg.id(),
+        msg.id,
         rcode,
         Vec::new(),
     ))

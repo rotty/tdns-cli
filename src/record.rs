@@ -7,7 +7,7 @@ use std::{
     string::FromUtf8Error,
 };
 
-use hickory_client::proto::rr::{self, rdata};
+use hickory_proto::rr::{self, rdata};
 
 /// This is a representation of the record set as described in RFC 2136.
 ///
@@ -119,9 +119,11 @@ impl<'a> Iterator for RsDataIter<'a> {
             AAAA(iter) => iter
                 .next()
                 .map(|item| rr::RData::AAAA(rr::rdata::AAAA(*item))),
-            TXT(iter) => iter
-                .next()
-                .map(|item| rr::RData::TXT(rdata::TXT::new(vec![item.into()]))),
+            TXT(iter) => iter.next().map(|item| {
+                // FIXME: encode string length restriction into the type system.
+                #[expect(deprecated)]
+                rr::RData::TXT(rdata::TXT::new(vec![item.into()]))
+            }),
         }
     }
 }
@@ -266,21 +268,42 @@ impl RsKey {
 impl From<&rr::Record> for RsKey {
     fn from(rr: &rr::Record) -> Self {
         RsKey {
-            name: rr.name().clone(),
-            dns_class: rr.dns_class(),
+            name: rr.name.clone(),
+            dns_class: rr.dns_class,
             record_type: rr.record_type(),
         }
     }
 }
 
 fn txt_string(txt: &rdata::TXT) -> Result<String, TryFromRecordsError> {
-    let data = txt.txt_data();
+    let data = &txt.txt_data;
     if data.len() != 1 {
         return Err(TryFromRecordsError::UnsupportedTxtValue);
     }
     str::from_utf8(&data[0])
         .map(Into::into)
         .map_err(TryFromRecordsError::Utf8)
+}
+
+fn rdata_as_a(rdata: &rr::RData) -> Option<Ipv4Addr> {
+    match rdata {
+        rr::RData::A(a) => Some(a.0),
+        _ => None,
+    }
+}
+
+fn rdata_as_aaaa(rdata: &rr::RData) -> Option<Ipv6Addr> {
+    match rdata {
+        rr::RData::AAAA(a) => Some(a.0),
+        _ => None,
+    }
+}
+
+fn rdata_as_txt(rdata: &rr::RData) -> Option<Result<String, TryFromRecordsError>> {
+    match rdata {
+        rr::RData::TXT(txt) => Some(txt_string(txt)),
+        _ => None,
+    }
 }
 
 impl TryFrom<&[rr::Record]> for RecordSet {
@@ -293,19 +316,17 @@ impl TryFrom<&[rr::Record]> for RecordSet {
             1 => {
                 let key = keys.iter().next().unwrap();
                 let data = match key.record_type {
-                    rr::RecordType::A => RsData::A(
-                        rrs.iter()
-                            .filter_map(|rr| Some(rr.data().as_a()?.0))
-                            .collect(),
-                    ),
+                    rr::RecordType::A => {
+                        RsData::A(rrs.iter().filter_map(|rr| rdata_as_a(&rr.data)).collect())
+                    }
                     rr::RecordType::AAAA => RsData::AAAA(
                         rrs.iter()
-                            .filter_map(|rr| Some(rr.data().as_aaaa()?.0))
+                            .filter_map(|rr| rdata_as_aaaa(&rr.data))
                             .collect(),
                     ),
                     rr::RecordType::TXT => RsData::TXT(
                         rrs.iter()
-                            .filter_map(|rr| Some(txt_string(rr.data().as_txt()?)))
+                            .filter_map(|rr| rdata_as_txt(&rr.data))
                             .collect::<Result<_, _>>()?,
                     ),
                     rtype => return Err(TryFromRecordsError::UnsupportedType(rtype)),

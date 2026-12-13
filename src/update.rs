@@ -8,10 +8,10 @@ use std::{
 
 use anyhow::anyhow;
 use futures::stream::{FuturesUnordered, TryStreamExt};
-use hickory_client::{
-    proto::op::{Message, Query},
-    proto::rr,
-    proto::xfer::{DnsHandle, DnsRequestOptions},
+use hickory_net::xfer::DnsHandle as _;
+use hickory_proto::{
+    op::{DnsRequestOptions, Message, Query},
+    rr,
 };
 use tokio::time::{sleep, timeout};
 
@@ -171,10 +171,14 @@ where
     } else if let Some(soa) = resolver
         .lookup_soa(options.zone.clone())
         .await?
+        .answers()
         .iter()
-        .next()
+        .find_map(|record| match &record.data {
+            rr::RData::SOA(soa) => Some(soa),
+            _ => None,
+        })
     {
-        util::SocketName::HostName(soa.mname().clone(), None)
+        util::SocketName::HostName(soa.mname.clone(), None)
             .resolve(resolver, 53)
             .await?
     } else {
@@ -182,7 +186,7 @@ where
     };
     let server = dns.open(runtime, master).await?;
     // TODO: probably should check responses
-    let _reponses: Vec<_> = server.send(message).try_collect().await?;
+    let _reponses: Vec<_> = server.send(message.into()).try_collect().await?;
     Ok(())
 }
 
@@ -196,7 +200,16 @@ where
     D: Backend,
 {
     let options = Rc::new(options);
-    let authorative = resolver.lookup_ns(options.zone.clone()).await?;
+    let authorative: Vec<_> = resolver
+        .lookup_ns(options.zone.clone())
+        .await?
+        .answers()
+        .iter()
+        .filter_map(|record| match &record.data {
+            rr::RData::NS(ns) => Some(ns.clone()),
+            _ => None,
+        })
+        .collect();
     match timeout(
         options.timeout,
         poll_for_update(runtime, dns, resolver, authorative, Rc::clone(&options)),
@@ -269,7 +282,7 @@ where
         {
             let answers: Vec<_> = responses
                 .into_iter()
-                .flat_map(|response| response.into_message().take_answers())
+                .flat_map(|response| response.into_message().answers)
                 .collect();
             let hit = options.expectation.satisfied_by(&answers);
             if options.verbose {

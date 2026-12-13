@@ -1,7 +1,7 @@
 use std::{pin::Pin, time::Duration};
 
 use futures::{prelude::*, stream::FuturesUnordered};
-use hickory_client::proto::rr;
+use hickory_proto::rr;
 use tdns_cli::{
     record::RecordSet,
     update::{monitor_update, perform_update, Expectation, Monitor, Operation, Update},
