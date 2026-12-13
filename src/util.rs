@@ -19,6 +19,14 @@ where
         .collect::<Result<_, _>>()
 }
 
+pub fn rooted_name(name: rr::Name) -> anyhow::Result<rr::Name> {
+    if name.is_fqdn() {
+        Ok(name)
+    } else {
+        Ok(name.append_name(&rr::Name::root())?)
+    }
+}
+
 /// A potential unresolved host name, with an optional port number.
 #[derive(Debug, Clone)]
 pub enum SocketName {

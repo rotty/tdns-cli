@@ -160,12 +160,14 @@ struct UpdateOpt {
 }
 
 impl UpdateOpt {
-    fn rset(&self) -> anyhow::Result<RecordSet> {
-        let rs_data = self
-            .rs_data
+    fn rs_data(&self) -> anyhow::Result<RsData> {
+        self.rs_data
             .clone()
-            .ok_or_else(|| anyhow!("Missing RS-DATA argument"))?;
-        Ok(RecordSet::new(self.entry.clone(), rs_data))
+            .ok_or_else(|| anyhow!("Missing RS-DATA argument"))
+    }
+
+    fn rset(&self) -> anyhow::Result<RecordSet> {
+        Ok(RecordSet::new(self.entry.clone(), self.rs_data()?))
     }
 
     fn operation(&self) -> anyhow::Result<Option<Operation>> {
@@ -246,14 +248,14 @@ impl UpdateOpt {
             zone,
             entry: self.entry.clone(),
             expectation: match self.operation()? {
-                None => Expectation::Is(self.rset()?),
-                Some(Operation::Create(rset)) => Expectation::Is(rset),
-                Some(Operation::Append(rset)) => Expectation::Contains(rset),
+                None => Expectation::Is(self.rset()?.rooted()?),
+                Some(Operation::Create(rset)) => Expectation::Is(rset.rooted()?),
+                Some(Operation::Append(rset)) => Expectation::Contains(rset.rooted()?),
                 Some(Operation::Delete(rset)) => {
                     if rset.is_empty() {
                         Expectation::Empty(rset.record_type())
                     } else {
-                        Expectation::NotAny(rset)
+                        Expectation::NotAny(rset.rooted()?)
                     }
                 }
                 Some(Operation::DeleteAll(_)) => Expectation::Empty(rr::RecordType::ANY),
