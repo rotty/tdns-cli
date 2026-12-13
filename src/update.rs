@@ -188,7 +188,10 @@ where
     let responses: Vec<_> = server.send(message.into()).try_collect().await?;
     for message in responses {
         if message.response_code != ResponseCode::NoError {
-            return Err(anyhow!("update failed: {}", message.response_code));
+            return Err(anyhow!(
+                "update to {master} failed: {}",
+                message.response_code
+            ));
         }
     }
     Ok(())
