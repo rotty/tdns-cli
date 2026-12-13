@@ -3,6 +3,7 @@ use std::{
     io::{BufRead, BufReader, Write},
     net::{IpAddr, SocketAddr},
     path::{Path, PathBuf},
+    str::FromStr,
     time::Duration,
 };
 
@@ -148,6 +149,14 @@ struct UpdateOpt {
     /// The number of seconds to wait between checking.
     #[arg(long)]
     interval: Option<u64>,
+    /// Redirect the authorative nameservers.
+    ///
+    /// This is for testing purposes only; it allows overriding the authorative nameservers for a
+    /// given domain. If specified at least once, resolution of NS records and the corresponding IP
+    /// addresses will be suppressed completly, and only the mappings given by this option will be
+    /// considered.
+    #[arg(long, value_parser = parse_ns_map)]
+    ns_map: Vec<(rr::Name, Vec<SocketAddr>)>,
 }
 
 impl UpdateOpt {
@@ -250,6 +259,11 @@ impl UpdateOpt {
                 Some(Operation::DeleteAll(_)) => Expectation::Empty(rr::RecordType::ANY),
             },
             exclude: self.exclude.clone(),
+            ns_map: if self.ns_map.is_empty() {
+                None
+            } else {
+                Some(self.ns_map.iter().cloned().collect())
+            },
             interval: Duration::from_secs(self.interval.unwrap_or(1)),
             timeout: Duration::from_secs(self.timeout.unwrap_or(60)),
             verbose: self.verbose,
@@ -293,6 +307,18 @@ fn read_key(path: &Path, key_name: Option<&rr::Name>) -> anyhow::Result<tsig::Ke
     } else {
         Err(anyhow!("no key found in {}", path.display()))
     }
+}
+
+fn parse_ns_map(arg: &str) -> anyhow::Result<(rr::Name, Vec<SocketAddr>)> {
+    let Some(equal_pos) = arg.find('=') else {
+        anyhow::bail!("invalid syntax for NS map value: missing equal sign ('='): {arg}");
+    };
+    let name: rr::Name = arg[..equal_pos].parse()?;
+    let addrs = arg[equal_pos + 1..]
+        .split(',')
+        .map(|addr| SocketAddr::from_str(addr.trim()))
+        .collect::<Result<_, _>>()?;
+    Ok((name, addrs))
 }
 
 fn open_resolver<D: Backend + 'static>(

@@ -28,6 +28,7 @@ fn monitor_settings(expected: &str) -> Monitor {
             Expectation::Is(rset)
         },
         exclude: Default::default(),
+        ns_map: None,
         interval: TIMEOUT / 100,
         timeout: TIMEOUT,
         verbose: true,
