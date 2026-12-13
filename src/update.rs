@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     convert::TryFrom,
     fmt,
     net::{IpAddr, SocketAddr},
@@ -71,6 +72,7 @@ pub struct Monitor {
     pub timeout: Duration,
     pub verbose: bool,
     pub exclude: Vec<IpAddr>,
+    pub ns_map: Option<HashMap<rr::Name, Vec<SocketAddr>>>,
     pub expectation: Expectation,
 }
 
@@ -210,8 +212,41 @@ where
     D: Backend,
 {
     let options = Rc::new(options);
+    let authorative = if let Some(ns_map) = &options.ns_map {
+        let Some(addrs) = ns_map.get(&options.zone) else {
+            anyhow::bail!("nameservers for zone {} not in NS map", options.zone);
+        };
+        addrs
+            .iter()
+            .map(|addr| (options.zone.clone(), *addr))
+            .collect()
+    } else {
+        lookup_authorative(resolver.clone(), options.zone.clone(), options.clone()).await?
+    };
+    match timeout(
+        options.timeout,
+        poll_for_update(runtime, dns, authorative, Rc::clone(&options)),
+    )
+    .await?
+    {
+        Ok(_) => Ok(()),
+        Err(_) => Err(anyhow!(
+            "timeout; update not complete within {}ms",
+            options.timeout.as_millis()
+        )),
+    }
+}
+
+async fn lookup_authorative<R>(
+    resolver: R,
+    zone: rr::Name,
+    options: Rc<Monitor>,
+) -> anyhow::Result<Vec<(rr::Name, SocketAddr)>>
+where
+    R: Resolver,
+{
     let authorative: Vec<_> = resolver
-        .lookup_ns(options.zone.clone())
+        .lookup_ns(zone.clone())
         .await?
         .answers()
         .iter()
@@ -240,22 +275,10 @@ where
             }
         })
         .collect();
-    let authorative = authorative
+    authorative
         .filter_map(|res: anyhow::Result<_>| async { res.transpose() })
         .try_collect::<Vec<_>>()
-        .await?;
-    match timeout(
-        options.timeout,
-        poll_for_update(runtime, dns, authorative, Rc::clone(&options)),
-    )
-    .await?
-    {
-        Ok(_) => Ok(()),
-        Err(_) => Err(anyhow!(
-            "timeout; update not complete within {}ms",
-            options.timeout.as_millis()
-        )),
-    }
+        .await
 }
 
 async fn poll_for_update<D>(
