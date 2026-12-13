@@ -311,7 +311,7 @@ impl<'a> fmt::Display for DisplayDNSSECRData<'a> {
                 use dnssec::rdata::key::KeyUsage::*;
                 match key.key_usage() {
                     Host => write!(f, "USER|")?,
-                    #[allow(deprecated)]
+                    #[expect(deprecated)]
                     Zone => write!(f, "ZONE|")?,
                     Entity => write!(f, "HOST|")?,
                     // TODO: Actually, this has no specified textual representation,
@@ -320,7 +320,7 @@ impl<'a> fmt::Display for DisplayDNSSECRData<'a> {
                 }
                 let scope = key.signatory();
                 let signatory_bit = |b, n| (b as u8) << (3 - n);
-                #[allow(deprecated)]
+                #[expect(deprecated)]
                 let signatory_bits = signatory_bit(scope.zone, 0)
                     | signatory_bit(scope.strong, 1)
                     | signatory_bit(scope.unique, 2)
