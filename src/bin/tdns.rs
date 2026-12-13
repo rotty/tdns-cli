@@ -66,7 +66,7 @@ struct QueryOpt {
 }
 
 impl QueryOpt {
-    fn get_display_format(
+    fn choose_display_format(
         display_format: Option<query::DisplayFormat>,
         query_types: &[rr::RecordType],
     ) -> query::DisplayFormat {
@@ -91,7 +91,7 @@ impl QueryOpt {
             .unwrap_or_else(|| vec![rr::RecordType::A]);
         Query {
             entry: self.entry.clone(),
-            display_format: Self::get_display_format(self.display_format, &record_types),
+            display_format: Self::choose_display_format(self.display_format, &record_types),
             record_types,
         }
     }
@@ -151,7 +151,7 @@ struct UpdateOpt {
 }
 
 impl UpdateOpt {
-    fn get_rset(&self) -> anyhow::Result<RecordSet> {
+    fn rset(&self) -> anyhow::Result<RecordSet> {
         let rs_data = self
             .rs_data
             .clone()
@@ -159,19 +159,19 @@ impl UpdateOpt {
         Ok(RecordSet::new(self.entry.clone(), rs_data))
     }
 
-    fn get_operation(&self) -> anyhow::Result<Option<Operation>> {
+    fn operation(&self) -> anyhow::Result<Option<Operation>> {
         let op_flags = &[self.create, self.delete, self.append];
         let operation = match op_flags.iter().filter(|&&flag| flag).count() {
             0 => return Ok(None),
             1 => match op_flags.iter().position(|flag| *flag).unwrap() {
-                0 => Operation::Create(self.get_rset()?),
+                0 => Operation::Create(self.rset()?),
                 1 => match &self.rs_data {
                     Some(rs_data) => {
                         Operation::Delete(RecordSet::new(self.entry.clone(), rs_data.clone()))
                     }
                     None => Operation::DeleteAll(self.entry.clone()),
                 },
-                2 => Operation::Append(self.get_rset()?),
+                2 => Operation::Append(self.rset()?),
                 _ => unreachable!(),
             },
             _ => return Err(anyhow!("Conflicting operations specified")),
@@ -179,7 +179,7 @@ impl UpdateOpt {
         Ok(Some(operation))
     }
 
-    fn get_tsig_key(&self) -> anyhow::Result<Option<tsig::Key>> {
+    fn tsig_key(&self) -> anyhow::Result<Option<tsig::Key>> {
         if let Some(key) = &self.key {
             let parts: Vec<_> = key.split(':').collect();
             match parts.len() {
@@ -217,13 +217,13 @@ impl UpdateOpt {
             return Ok(None);
         }
         Ok(Some(Update {
-            operation: match self.get_operation()? {
+            operation: match self.operation()? {
                 Some(operation) => operation,
                 None => return Ok(None),
             },
             server: self.server.clone(),
             zone,
-            tsig_key: self.get_tsig_key()?,
+            tsig_key: self.tsig_key()?,
             ttl: self.ttl.unwrap_or(3600),
         }))
     }
@@ -236,8 +236,8 @@ impl UpdateOpt {
         Ok(Some(Monitor {
             zone,
             entry: self.entry.clone(),
-            expectation: match self.get_operation()? {
-                None => Expectation::Is(self.get_rset()?),
+            expectation: match self.operation()? {
+                None => Expectation::Is(self.rset()?),
                 Some(Operation::Create(rset)) => Expectation::Is(rset),
                 Some(Operation::Append(rset)) => Expectation::Contains(rset),
                 Some(Operation::Delete(rset)) => {
