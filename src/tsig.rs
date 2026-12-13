@@ -153,7 +153,7 @@ fn create_signature(msg: &op::Message, time_signed: u64, key: &Key) -> Result<rr
     Ok(record)
 }
 
-#[allow(clippy::upper_case_acronyms)]
+#[expect(clippy::upper_case_acronyms)]
 #[derive(Debug)]
 struct TSIG {
     algorithm_name: rr::Name,
