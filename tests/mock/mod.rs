@@ -15,7 +15,7 @@ use hickory_proto::{
 };
 use hickory_resolver::{lookup, lookup::Lookup, lookup_ip};
 
-use tdns_cli::{Backend, Resolver, Runtime};
+use tdns_cli::{util, Backend, Resolver, Runtime};
 
 pub type Handle<T> = Arc<Mutex<T>>;
 pub type FutureResult<T, E> = future::Ready<Result<T, E>>;
@@ -75,14 +75,13 @@ impl<'a> TryFrom<ZoneEntries<'a>> for Zone {
     type Error = anyhow::Error;
 
     fn try_from(entries: ZoneEntries) -> Result<Self, Self::Error> {
-        let root = rr::Name::root();
         Ok(Zone(
             entries
                 .iter()
                 .map(|(name, rtype, rdata)| {
                     let name = rr::Name::from_utf8(name)?;
                     Ok(rr::Record::from_rdata(
-                        name.append_name(&root)?,
+                        util::rooted_name(name)?,
                         0,
                         parse_rdata(rtype, rdata)?,
                     ))

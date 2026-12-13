@@ -9,6 +9,8 @@ use std::{
 
 use hickory_proto::rr::{self, rdata};
 
+use crate::util;
+
 /// This is a representation of the record set as described in RFC 2136.
 ///
 /// A domain name identifies a node within the domain name space tree structure.
@@ -97,6 +99,10 @@ impl RecordSet {
             (AAAA(addrs), AAAA(other_addrs)) => addrs.is_subset(other_addrs),
             _ => false,
         }
+    }
+
+    pub fn rooted(self) -> anyhow::Result<RecordSet> {
+        Ok(RecordSet::new(util::rooted_name(self.name)?, self.data))
     }
 }
 
