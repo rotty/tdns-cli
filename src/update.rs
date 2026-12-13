@@ -7,7 +7,10 @@ use std::{
 };
 
 use anyhow::anyhow;
-use futures::stream::{FuturesUnordered, TryStreamExt};
+use futures::{
+    stream::{FuturesUnordered, TryStreamExt},
+    StreamExt,
+};
 use hickory_net::xfer::DnsHandle as _;
 use hickory_proto::{
     op::{DnsRequestOptions, Message, Query, ResponseCode},
@@ -213,13 +216,37 @@ where
         .answers()
         .iter()
         .filter_map(|record| match &record.data {
-            rr::RData::NS(ns) => Some(ns.clone()),
+            rr::RData::NS(ns) => Some(ns.0.clone()),
             _ => None,
         })
         .collect();
+    let options_inner = Rc::clone(&options);
+    let authorative: FuturesUnordered<_> = authorative
+        .into_iter()
+        .map(move |server_name| {
+            let resolver = resolver.clone();
+            let options = Rc::clone(&options_inner);
+            async move {
+                let ip = resolver
+                    .lookup_ip(server_name.clone())
+                    .await?
+                    .iter()
+                    .next()
+                    .ok_or_else(|| anyhow!("could not resolve {}", server_name))?;
+                if options.exclude.contains(&ip) {
+                    return Ok(None);
+                }
+                Ok(Some((server_name, SocketAddr::new(ip, 53))))
+            }
+        })
+        .collect();
+    let authorative = authorative
+        .filter_map(|res: anyhow::Result<_>| async { res.transpose() })
+        .try_collect::<Vec<_>>()
+        .await?;
     match timeout(
         options.timeout,
-        poll_for_update(runtime, dns, resolver, authorative, Rc::clone(&options)),
+        poll_for_update(runtime, dns, authorative, Rc::clone(&options)),
     )
     .await?
     {
@@ -231,25 +258,23 @@ where
     }
 }
 
-async fn poll_for_update<D, I>(
+async fn poll_for_update<D>(
     runtime: &Runtime,
     dns: D,
-    resolver: D::Resolver,
-    authorative: I,
+    servers: Vec<(rr::Name, SocketAddr)>,
     options: Rc<Monitor>,
 ) -> anyhow::Result<()>
 where
-    I: IntoIterator<Item = rr::rdata::name::NS>,
     D: Backend,
 {
-    let results: FuturesUnordered<_> = authorative
+    let results: FuturesUnordered<_> = servers
         .into_iter()
-        .map(move |server_name| {
+        .map(move |(server_name, server_addr)| {
             poll_server(
                 runtime,
                 dns.clone(),
-                resolver.clone(),
-                server_name.0,
+                server_name,
+                server_addr,
                 Rc::clone(&options),
             )
         })
@@ -261,23 +286,14 @@ where
 async fn poll_server<D>(
     runtime: &Runtime,
     mut dns: D,
-    resolver: D::Resolver,
     server_name: rr::Name,
+    server_addr: SocketAddr,
     options: Rc<Monitor>,
 ) -> anyhow::Result<()>
 where
     D: Backend,
 {
-    let ip = resolver
-        .lookup_ip(server_name.clone())
-        .await?
-        .iter()
-        .next()
-        .ok_or_else(|| anyhow!("could not resolve {}", server_name))?;
-    if options.exclude.contains(&ip) {
-        return Ok(());
-    }
-    let server = dns.open(runtime, SocketAddr::new(ip, 53)).await?;
+    let server = dns.open(runtime, server_addr).await?;
     let server_name = server_name.clone();
     let options = Rc::clone(&options);
     let query = options.query();
