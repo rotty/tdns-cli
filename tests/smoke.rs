@@ -104,9 +104,9 @@ fn test_monitor_match() {
     let runtime = Runtime::new().unwrap();
     let (mut dns, _) = mock_dns_shared(&[("foo.example.org", "A", "192.168.1.1")]);
     let resolver = runtime
-        .block_on(dns.open(&runtime, "127.0.0.1:53".parse().unwrap()))
+        .block_on(dns.open("127.0.0.1:53".parse().unwrap()))
         .expect("failed to open resolver");
-    let monitor = monitor_update(&runtime, dns, resolver, monitor_settings("A:192.168.1.1"));
+    let monitor = monitor_update(dns, resolver, monitor_settings("A:192.168.1.1"));
     runtime.block_on(monitor).unwrap();
 }
 
@@ -119,9 +119,9 @@ fn test_monitor_mismatch() {
         &[("foo.example.org", "A", "192.168.1.2")],
     );
     let resolver = runtime
-        .block_on(dns.open(&runtime, "127.0.0.1:53".parse().unwrap()))
+        .block_on(dns.open("127.0.0.1:53".parse().unwrap()))
         .expect("failed to open resolver");
-    let monitor = monitor_update(&runtime, dns, resolver, monitor_settings("A:192.168.1.1"));
+    let monitor = monitor_update(dns, resolver, monitor_settings("A:192.168.1.1"));
     let result = runtime.block_on(monitor);
     assert!(result.is_err()); // TODO: check for timeout error, specifically
 }
@@ -131,10 +131,9 @@ fn test_create_immediate() {
     let runtime = Runtime::new().unwrap();
     let (mut dns, _) = mock_dns_shared(&[("foo.example.org", "A", "192.168.1.1")]);
     let resolver = runtime
-        .block_on(dns.open(&runtime, "127.0.0.1:53".parse().unwrap()))
+        .block_on(dns.open("127.0.0.1:53".parse().unwrap()))
         .expect("failed to open resolver");
     let update = perform_update(
-        &runtime,
         dns.clone(),
         resolver.clone(),
         update_settings(Operation::Create(RecordSet::new(
@@ -142,7 +141,7 @@ fn test_create_immediate() {
             "A:192.168.1.2".parse().unwrap(),
         ))),
     );
-    let monitor = monitor_update(&runtime, dns, resolver, monitor_settings("A:192.168.1.2"));
+    let monitor = monitor_update(dns, resolver, monitor_settings("A:192.168.1.2"));
     runtime.block_on(update.and_then(|_| monitor)).unwrap();
 }
 
@@ -151,10 +150,9 @@ fn test_create_delayed() {
     let runtime = Runtime::new().unwrap();
     let (mut dns, zone) = mock_dns_independent(&[("foo.example.org", "A", "192.168.1.1")]);
     let resolver = runtime
-        .block_on(dns.open(&runtime, "127.0.0.1:53".parse().unwrap()))
+        .block_on(dns.open("127.0.0.1:53".parse().unwrap()))
         .expect("failed to open resolver");
     let update = perform_update(
-        &runtime,
         dns,
         resolver,
         update_settings(Operation::create(
@@ -184,10 +182,9 @@ fn test_delete() {
     let runtime = Runtime::new().unwrap();
     let (mut dns, _) = mock_dns_shared(&[("foo.example.org", "A", "192.168.1.1")]);
     let resolver = runtime
-        .block_on(dns.open(&runtime, "127.0.0.1:53".parse().unwrap()))
+        .block_on(dns.open("127.0.0.1:53".parse().unwrap()))
         .expect("failed to open resolver");
     let update = perform_update(
-        &runtime,
         dns.clone(),
         resolver.clone(),
         update_settings(Operation::delete(
@@ -195,6 +192,6 @@ fn test_delete() {
             "A:192.168.1.1".parse().unwrap(),
         )),
     );
-    let monitor = monitor_update(&runtime, dns, resolver, monitor_settings("A"));
+    let monitor = monitor_update(dns, resolver, monitor_settings("A"));
     runtime.block_on(update.and_then(|_| monitor)).unwrap();
 }

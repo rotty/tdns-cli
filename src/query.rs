@@ -69,7 +69,7 @@ pub fn perform_query(
             let resolver = resolver.clone();
             let entry = entry.clone();
             async move {
-                let lookup = resolver.lookup(entry.clone(), rtype).await?;
+                let lookup = resolver.lookup(entry, rtype).await?;
                 Ok(lookup.answers().to_vec())
             }
         })

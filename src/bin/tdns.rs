@@ -334,17 +334,13 @@ fn open_resolver<D: Backend + 'static>(
     }
 }
 
-async fn run_update<D: Backend + 'static>(
-    runtime: &Runtime,
-    dns: D,
-    opt: UpdateOpt,
-) -> anyhow::Result<()> {
+async fn run_update<D: Backend + 'static>(dns: D, opt: UpdateOpt) -> anyhow::Result<()> {
     let resolver = open_resolver(dns.clone(), opt.common.resolver)?;
     if let Some(update) = opt.to_update()? {
-        perform_update(runtime, dns.clone(), resolver.clone(), update).await?;
+        perform_update(dns.clone(), resolver.clone(), update).await?;
     }
     if let Some(monitor) = opt.to_monitor()? {
-        monitor_update(runtime, dns, resolver, monitor).await?;
+        monitor_update(dns, resolver, monitor).await?;
     }
     Ok(())
 }
@@ -381,7 +377,7 @@ async fn run_query<D: Backend + 'static>(dns: D, opt: QueryOpt) -> anyhow::Resul
     Ok(())
 }
 
-async fn run(runtime: &Runtime, tdns: Tdns) -> anyhow::Result<()> {
+async fn run(tdns: Tdns) -> anyhow::Result<()> {
     match tdns {
         Tdns::Query(opt) => {
             if opt.common.tcp {
@@ -392,9 +388,9 @@ async fn run(runtime: &Runtime, tdns: Tdns) -> anyhow::Result<()> {
         }
         Tdns::Update(opt) => {
             if opt.common.tcp {
-                run_update(runtime, TcpBackend, opt).await?
+                run_update(TcpBackend, opt).await?
             } else {
-                run_update(runtime, UdpBackend, opt).await?
+                run_update(UdpBackend, opt).await?
             }
         }
     }
@@ -404,7 +400,7 @@ async fn run(runtime: &Runtime, tdns: Tdns) -> anyhow::Result<()> {
 fn main() {
     let runtime = Runtime::new().unwrap();
     let tdns = Tdns::parse();
-    let rc = match runtime.block_on(run(&runtime, tdns)) {
+    let rc = match runtime.block_on(run(tdns)) {
         Ok(_) => 0,
         Err(e) => {
             eprintln!("Error: {}", e);
