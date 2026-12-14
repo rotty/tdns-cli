@@ -23,7 +23,7 @@ use crate::{
     record::{RecordSet, RsData},
     tsig, update_message,
     util::{self, SocketName},
-    Backend, Resolver, Runtime,
+    Backend, Resolver,
 };
 
 #[derive(Debug, Clone)]
@@ -161,7 +161,6 @@ impl fmt::Display for Expectation {
 }
 
 pub async fn perform_update<D>(
-    runtime: &Runtime,
     mut dns: D,
     resolver: D::Resolver,
     update: Update,
@@ -189,7 +188,7 @@ where
     } else {
         return Err(anyhow!("SOA record for {} not found", update.zone));
     };
-    let server = dns.open(runtime, master).await?;
+    let server = dns.open(master).await?;
     let responses: Vec<_> = server.send(message.into()).try_collect().await?;
     for message in responses {
         if message.response_code != ResponseCode::NoError {
@@ -203,7 +202,6 @@ where
 }
 
 pub async fn monitor_update<D>(
-    runtime: &Runtime,
     dns: D,
     resolver: D::Resolver,
     options: Monitor,
@@ -225,7 +223,7 @@ where
     };
     match timeout(
         options.timeout,
-        poll_for_update(runtime, dns, authorative, Rc::clone(&options)),
+        poll_for_update(dns, authorative, Rc::clone(&options)),
     )
     .await?
     {
@@ -282,7 +280,6 @@ where
 }
 
 async fn poll_for_update<D>(
-    runtime: &Runtime,
     dns: D,
     servers: Vec<(rr::Name, SocketAddr)>,
     options: Rc<Monitor>,
@@ -293,13 +290,7 @@ where
     let results: FuturesUnordered<_> = servers
         .into_iter()
         .map(move |(server_name, server_addr)| {
-            poll_server(
-                runtime,
-                dns.clone(),
-                server_name,
-                server_addr,
-                Rc::clone(&options),
-            )
+            poll_server(dns.clone(), server_name, server_addr, Rc::clone(&options))
         })
         .collect();
     results.try_collect::<()>().await?;
@@ -307,7 +298,6 @@ where
 }
 
 async fn poll_server<D>(
-    runtime: &Runtime,
     mut dns: D,
     server_name: rr::Name,
     server_addr: SocketAddr,
@@ -316,7 +306,7 @@ async fn poll_server<D>(
 where
     D: Backend,
 {
-    let server = dns.open(runtime, server_addr).await?;
+    let server = dns.open(server_addr).await?;
     let server_name = server_name.clone();
     let options = Rc::clone(&options);
     let query = options.query();

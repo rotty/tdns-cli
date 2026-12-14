@@ -15,7 +15,7 @@ use hickory_proto::{
 };
 use hickory_resolver::{lookup, lookup::Lookup, lookup_ip};
 
-use tdns_cli::{util, Backend, Resolver, Runtime};
+use tdns_cli::{util, Backend, Resolver};
 
 pub type Handle<T> = Arc<Mutex<T>>;
 pub type FutureResult<T, E> = future::Ready<Result<T, E>>;
@@ -131,11 +131,7 @@ impl MockBackend {
 impl Backend for MockBackend {
     type Client = Client;
     type Resolver = Client;
-    async fn open(
-        &mut self,
-        _runtime: &Runtime,
-        addr: SocketAddr,
-    ) -> Result<Self::Client, NetError> {
+    async fn open(&mut self, addr: SocketAddr) -> Result<Self::Client, NetError> {
         self.open_client(addr)
     }
     fn open_resolver(&mut self, addr: SocketAddr) -> Result<Self::Resolver, NetError> {

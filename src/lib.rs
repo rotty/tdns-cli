@@ -7,4 +7,4 @@ pub mod util;
 
 pub mod backend;
 
-pub use backend::{Backend, Resolver, Runtime, TcpBackend, UdpBackend};
+pub use backend::{Backend, Resolver, TcpBackend, UdpBackend};

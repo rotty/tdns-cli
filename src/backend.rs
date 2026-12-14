@@ -16,10 +16,6 @@ use hickory_resolver::{
     lookup, lookup_ip, TokioResolver,
 };
 
-pub use tokio::runtime::Runtime;
-
-pub type RuntimeHandle = tokio::runtime::Handle;
-
 type ResolveResult<T> = Result<T, NetError>;
 
 #[async_trait]
@@ -53,8 +49,7 @@ impl Resolver for TokioResolver {
 pub trait Backend: Clone {
     type Client: ClientHandle;
     type Resolver: Resolver;
-    async fn open(&mut self, runtime: &Runtime, addr: SocketAddr)
-        -> Result<Self::Client, NetError>;
+    async fn open(&mut self, addr: SocketAddr) -> Result<Self::Client, NetError>;
     fn open_resolver(&mut self, addr: SocketAddr) -> Result<Self::Resolver, NetError>;
     fn open_system_resolver(&mut self) -> ResolveResult<Self::Resolver>;
 }
@@ -67,15 +62,11 @@ impl Backend for TcpBackend {
     type Client = Client<TokioRuntimeProvider>;
     type Resolver = TokioResolver;
 
-    async fn open(
-        &mut self,
-        runtime: &Runtime,
-        addr: SocketAddr,
-    ) -> Result<Self::Client, NetError> {
+    async fn open(&mut self, addr: SocketAddr) -> Result<Self::Client, NetError> {
         let provider = TokioRuntimeProvider::new();
         let (stream, sender) = TcpClientStream::new(addr, None, None, provider);
         let (client, bg) = Client::new(stream.await?, sender);
-        runtime.spawn(bg);
+        tokio::spawn(bg);
         Ok(client)
     }
 
@@ -96,15 +87,11 @@ impl Backend for UdpBackend {
     type Client = Client<TokioRuntimeProvider>;
     type Resolver = TokioResolver;
 
-    async fn open(
-        &mut self,
-        runtime: &Runtime,
-        addr: SocketAddr,
-    ) -> Result<Self::Client, NetError> {
+    async fn open(&mut self, addr: SocketAddr) -> Result<Self::Client, NetError> {
         let provider = TokioRuntimeProvider::new();
         let stream = UdpClientStream::builder(addr, provider).build();
         let (client, bg) = Client::from_sender(stream);
-        runtime.spawn(bg);
+        tokio::spawn(bg);
         Ok(client)
     }
 
