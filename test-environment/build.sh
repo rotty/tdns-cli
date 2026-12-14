@@ -31,7 +31,7 @@ buildah run "$primary" -- pdnsutil metadata set example.org ALSO-NOTIFY [::1]:53
 buildah run "$primary" -- pdnsutil metadata set example.org ALLOW-AXFR-FROM ::1/128
 buildah run "$primary" -- pdnsutil metadata set example.org NOTIFY-DNSUPDATE 1
 
-buildah config --cmd "/usr/sbin/pdns_server" "$primary"
+buildah config --cmd "/usr/sbin/pdns_server" --user pdns:pdns "$primary"
 buildah config --port 5301/tcp --port 5301/udp "$primary"
 buildah commit "$primary" "${image_prefix}01"
 
@@ -42,7 +42,7 @@ secondary=$(buildah from "$baseline")
 buildah copy "$secondary" pdns-secondary.conf /etc/pdns/pdns.conf
 buildah run "$secondary" -- pdnsutil zone create-secondary example.org [::1]:5301
 
-buildah config --cmd "/usr/sbin/pdns_server" "$secondary"
+buildah config --cmd "/usr/sbin/pdns_server" --user pdns:pdns "$secondary"
 buildah config --port 5302/tcp --port 5302/udp "$secondary"
 buildah commit "$secondary" "${image_prefix}02"
 
