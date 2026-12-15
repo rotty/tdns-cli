@@ -253,6 +253,8 @@ fn create_tsig<T: Mac + KeyInit>(
     // TSIG RDATA   Error            in network byte order
     // TSIG RDATA   Other Len        in network byte order
     // TSIG RDATA   Other Data       exactly as transmitted
+    let offset = encoded.len() as u32;
+    let mut encoder = BinEncoder::with_offset(&mut encoded, offset);
     encoder.set_canonical_form(true);
     key.name.emit(&mut encoder)?;
     rr::DNSClass::ANY.emit(&mut encoder)?;
