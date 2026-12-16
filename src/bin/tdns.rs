@@ -59,6 +59,8 @@ fn parse_rtypes(s: &str) -> Result<RTypes, DecodeError> {
 struct QueryOpt {
     #[command(flatten)]
     common: CommonOpt,
+    #[arg(long = "server", short = 's')]
+    server: Option<util::SocketName>,
     entry: rr::Name,
     #[arg(long = "type", short = 't', value_parser = parse_rtypes)]
     record_types: Option<RTypes>,
@@ -91,6 +93,7 @@ impl QueryOpt {
             .map(|cs| cs.to_vec())
             .unwrap_or_else(|| vec![rr::RecordType::A]);
         Query {
+            server: self.server.clone(),
             entry: self.entry.clone(),
             display_format: Self::choose_display_format(self.display_format, &record_types),
             record_types,
@@ -348,7 +351,8 @@ async fn run_update<D: Backend + 'static>(dns: D, opt: UpdateOpt) -> anyhow::Res
 async fn run_query<D: Backend + 'static>(dns: D, opt: QueryOpt) -> anyhow::Result<()> {
     let resolver = open_resolver(dns.clone(), opt.common.resolver)?;
     let query = opt.to_query();
-    let (n_failed, total) = perform_query(resolver, query.clone())
+    let (n_failed, total) = perform_query(resolver, dns, query.clone())
+        .await?
         .fold((0_usize, 0_usize), |(n_failed, total), item| {
             let mut stdout = std::io::stdout();
             let success = match item {

@@ -5,16 +5,22 @@ use std::{
 };
 
 use data_encoding::{Encoding, BASE32, BASE64, HEXLOWER};
-use futures::stream::{FuturesUnordered, Stream};
+use futures::{
+    future::Either,
+    stream::{FuturesUnordered, Stream},
+    TryStreamExt as _,
+};
+use hickory_net::xfer::DnsHandle as _;
 use hickory_resolver::net::NetError;
 use jiff::Timestamp;
 
 use hickory_proto::{
     dnssec::{self, rdata::DNSSECRData, Nsec3HashAlgorithm, PublicKey as _},
+    op::{self, DnsRequestOptions},
     rr,
 };
 
-use crate::Resolver;
+use crate::{util::SocketName, Backend, Resolver};
 
 #[derive(Debug, Clone)]
 pub enum ParseDisplayFormatError {
@@ -53,27 +59,55 @@ impl FromStr for DisplayFormat {
 #[derive(Debug, Clone)]
 pub struct Query {
     pub entry: rr::Name,
+    pub server: Option<SocketName>,
     pub record_types: Vec<rr::RecordType>,
     pub display_format: DisplayFormat,
 }
 
-pub fn perform_query(
-    resolver: impl Resolver + 'static,
+pub async fn perform_query<D>(
+    resolver: D::Resolver,
+    mut dns: D,
     options: Query,
-) -> impl Stream<Item = Result<Vec<rr::Record>, NetError>> {
+) -> Result<impl Stream<Item = Result<Vec<rr::Record>, NetError>>, NetError>
+where
+    D: Backend,
+{
     let entry = options.entry;
-    options
-        .record_types
-        .into_iter()
-        .map(move |rtype| {
-            let resolver = resolver.clone();
-            let entry = entry.clone();
-            async move {
-                let lookup = resolver.lookup(entry, rtype).await?;
-                Ok(lookup.answers().to_vec())
-            }
-        })
-        .collect::<FuturesUnordered<_>>()
+    if let Some(server) = options.server {
+        let server_addr = server.resolve(resolver, 53).await?;
+        let client = dns.open(server_addr).await?;
+        let futures = options
+            .record_types
+            .into_iter()
+            .map(move |rtype| {
+                let client = client.clone();
+                let entry = entry.clone();
+                async move {
+                    let query = op::Query::query(entry, rtype);
+                    let responses = client.lookup(query.clone(), DnsRequestOptions::default());
+                    responses
+                        .map_ok(|response| response.into_message().answers)
+                        .try_concat()
+                        .await
+                }
+            })
+            .collect::<FuturesUnordered<_>>();
+        Ok(Either::Left(futures))
+    } else {
+        let futures = options
+            .record_types
+            .into_iter()
+            .map(move |rtype| {
+                let resolver = resolver.clone();
+                let entry = entry.clone();
+                async move {
+                    let lookup = resolver.lookup(entry, rtype).await?;
+                    Ok(lookup.answers().to_vec())
+                }
+            })
+            .collect::<FuturesUnordered<_>>();
+        Ok(Either::Right(futures))
+    }
 }
 
 struct CharacterString<'a>(&'a [u8]);
