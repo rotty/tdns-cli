@@ -103,7 +103,6 @@ UPDATE_ACLS = {
    {zone="example.org", entry="1.tsig-protected", types={"TXT"}, key="1.example.org"},
    {zone="example.org", entry="2.tsig-protected", types={"TXT"}, key="2.example.org"},
    {zone="example.org", entry="3.tsig-protected", types={"TXT"}, key="3.example.org"},
-   {zone="example.org", entry="4.tsig-protected", types={"TXT"}, key="4.example.org"},
    {zone="example.org", entry="unprotected", types={"TXT"}},
 }
 

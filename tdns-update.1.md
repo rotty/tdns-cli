@@ -101,9 +101,10 @@ still happen, unless turned off with __\--no-wait__.
     - *name* is the key name, which must match between server and
       client. It needs to conform to DNS name syntax.
     - *algorithm* is the name of the HMAC algorithm used for
-      signatures. The following algorithms are supported: `hmac-sha224`,
-      `hmac-sha256`, `hmac-sha384`, `hmac-sha512`. Older algorithms
-      relying on SHA1 or MD5 hashes have been intentionally left out.
+      signatures. The following algorithms are supported:
+      `hmac-sha256`, `hmac-sha384`, `hmac-sha512`. Shorter SHA-2
+      hashes and older algorithms relying on SHA-1 or MD5 hashes have
+      been intentionally left out.
     - *base64-secret* is the shared secret in base64-encoded form.
 
     Note that using a full key specification is *not* recommended for
